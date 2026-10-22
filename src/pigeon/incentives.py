@@ -45,11 +45,23 @@ each played for one block,
 so the better policy comes out ahead in a fraction Phi(d') of such comparisons.
 d' grows with the square root of experience, so 1 / d'^2 is the number of blocks of
 each policy needed to reach d' = 1 (Figure 8's color scale).
+
+RC task scoring (``score_rc_trials``)
+-------------------------------------
+Scores simulated stopping-model trials (pigeon.stopping.simulate_stopping_trials) under
+the reward-change task's rules, for its simulations (scripts/run_rc_power.py,
+scripts/run_rc_incentive_sims.py): a trial with no commit by the timeout uses
+``max_steps`` steps and earns nothing; otherwise it uses RT + ``start_cost`` steps, plus
+``error_cost`` per error, and earns the coins in force at its last shown position
+(index RT - 1): the post-switch reward from position ``switch_step`` on.
 """
 
 from __future__ import annotations
 
 import numpy as np
+import pandas as pd
+
+from .ideal_observer import MAX_STEPS, RC_ERROR_COST, RC_START_COST
 
 MOMENT_NAMES = ("c", "t", "c2", "ct", "t2")  # order of the last axis of the moments
 
@@ -148,3 +160,51 @@ def get_reward_rate_dprime(moments, steps_per_block: int) -> tuple[np.ndarray, n
     var = (c2 - 2 * rho * ct + rho**2 * t2) / (steps_per_block * t)
     i_best = np.unravel_index(np.argmax(rho), rho.shape)
     return rho, (rho[i_best] - rho) / np.sqrt(var[i_best] + var)
+
+
+def score_rc_trials(
+    sim_table: pd.DataFrame,
+    switch_step: int,
+    reward,
+    start_cost: float = RC_START_COST,
+    error_cost: float = RC_ERROR_COST,
+    max_steps: int = MAX_STEPS,
+) -> pd.DataFrame:
+    """
+    Steps used and coins earned by simulated trials under the RC task's rules.
+
+    Parameters
+    ----------
+    sim_table : pd.DataFrame
+        Output of pigeon.stopping.simulate_stopping_trials, simulated with a walk longer
+        than ``max_steps`` (e.g. ``max_steps + 3``) so that a 'cap' commit marks a trial
+        with no response by the timeout.
+    switch_step : int
+        Position index from which the post-switch reward applies (0 = never, as in a
+        fixed block).
+    reward : ((gain_pre, loss_pre), (gain_post, loss_post))
+        Coins won per correct and lost per error, before and after the switch.
+    start_cost, error_cost : float
+        Steps charged to start each trial and per error.
+    max_steps : int
+        Timeout (steps).
+
+    Returns
+    -------
+    pd.DataFrame with columns ``timeout``, ``steps_used`` and ``coins``, one row per
+    trial (index of ``sim_table``).
+    """
+    timeout = (sim_table["commit_type"] == "cap").to_numpy()
+    rt = sim_table["RT"].to_numpy()
+    error = (sim_table["correct"].to_numpy() == 0) & ~timeout
+    (gain_pre, loss_pre), (gain_post, loss_post) = reward
+    post = (switch_step > 0) & (rt - 1 >= switch_step)
+    gain, loss = np.where(post, gain_post, gain_pre), np.where(post, loss_post, loss_pre)
+    return pd.DataFrame(
+        {
+            "timeout": timeout,
+            "steps_used": np.where(timeout, max_steps, rt) + start_cost + error_cost * error,
+            "coins": np.where(timeout, 0, np.where(error, -loss, gain)),
+        },
+        index=sim_table.index,
+    )

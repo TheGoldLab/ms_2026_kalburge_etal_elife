@@ -114,6 +114,7 @@ import scipy.special
 import scipy.stats
 
 from .data import WALL, get_bounds, get_data_table, get_good_trial_array
+from .path_defaults import RAW_DATA_DIR
 
 NDT_VALUES = (1, 2)
 KNOTS = (1, 6, 16)
@@ -1668,7 +1669,7 @@ def infer_bounds_like_data(sim_table, max_ndt=5, peak_step_bound=True):
     return out
 
 
-def get_stopping_model_trials(task_type, blocks, min_trial_number=10, verbose=True):
+def get_stopping_model_trials(task_type, blocks, min_trial_number=10, verbose=True, data_dir=RAW_DATA_DIR):
     """
     Trials for stopping-model fits, following the paper's trial conventions.
 
@@ -1682,12 +1683,15 @@ def get_stopping_model_trials(task_type, blocks, min_trial_number=10, verbose=Tr
     Parameters
     ----------
     task_type : str
-        'OL', 'MX' or 'MXSC'.
+        'OL', 'MX', 'MXSC' or 'RC'.
     blocks : sequence of int
-        Raw block_index values to keep, in presentation order.
+        Raw block_index values to keep, in presentation order (for 'RC', the
+        block numbering of ``get_data_table``).
     min_trial_number : int
     verbose : bool
         Print the number of trials excluded by each criterion.
+    data_dir : str or Path
+        Top-level raw-data directory (see ``get_data_table``).
 
     Returns
     -------
@@ -1695,7 +1699,7 @@ def get_stopping_model_trials(task_type, blocks, min_trial_number=10, verbose=Tr
     ``task``).
     """
     blocks = list(blocks)
-    d = get_data_table(task_type=task_type, combine_snr=False, correct_bias=None)
+    d = get_data_table(task_type=task_type, data_dir=data_dir, combine_snr=False, correct_bias=None)
     d = d[d["block_index"].isin(blocks)]
     l_early = d["trial_number"] < min_trial_number
     l_nochoice = d["choice"].isna()

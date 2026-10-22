@@ -3,13 +3,15 @@ Tests for pigeon.incentives: reward-rate moments of bound policies and their dis
 
 Deterministic walks (a tiny step SD) give known response times and outcomes, so the trial
 accounting (RT including the start step, NDT, error costs, timeouts) is checked exactly; the
-variance formula for a block's reward rate is checked against simulated blocks. Each test takes
+variance formula for a block's reward rate is checked against simulated blocks, and the RC task's
+trial scoring on a hand-built table. Each test takes
 well under a second.
 """
 
 import numpy as np
+import pandas as pd
 
-from pigeon.incentives import get_reward_moments, get_reward_rate_dprime
+from pigeon.incentives import get_reward_moments, get_reward_rate_dprime, score_rc_trials
 
 PLAIN = {"coins_gained": 1, "coins_lost": 0, "steps_lost": 0}
 
@@ -67,3 +69,16 @@ def test_block_variance_matches_simulated_blocks():
     rho = m[0, 0] / m[0, 1]
     var = (m[0, 2] - 2 * rho * m[0, 3] + rho**2 * m[0, 4]) / (steps_per_block * m[0, 1])
     np.testing.assert_allclose(np.std(rates), np.sqrt(var), rtol=0.08)
+
+
+def test_rc_scoring_uses_the_reward_at_the_last_shown_position():
+    # Switch at position 10: RT 10 ends on position 9 (pre-switch reward), RT 11 on position 10 (post).
+    sim = pd.DataFrame(
+        {"RT": [10, 11, 11, 53], "correct": [1.0, 1.0, 0.0, 1.0], "commit_type": ["bound", "bound", "bound", "cap"]}
+    )
+    s = score_rc_trials(sim, 10, ((1, 1), (3, 3)), start_cost=1, error_cost=15, max_steps=50)
+    assert s["coins"].tolist() == [1, 3, -3, 0]
+    assert s["steps_used"].tolist() == [11, 12, 27, 51]  # the timeout uses the 50-step limit, plus the start
+    assert s["timeout"].tolist() == [False, False, False, True]
+    fixed = score_rc_trials(sim, 0, ((3, 3), (3, 3)))
+    assert fixed["coins"].tolist() == [3, 3, -3, 0]

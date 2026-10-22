@@ -58,6 +58,7 @@ import pandas as pd
 import scipy.stats
 
 from pigeon.ideal_observer import MAX_STEPS, RC_STEP_MEAN, RC_STEP_STD, get_optimal_bounds
+from pigeon.incentives import score_rc_trials
 from pigeon.stopping import KNEE_PARAMS, fit_stopping_models, get_plateau_edge_fit, simulate_stopping_trials
 
 DATA_DIR = Path("data/processed")
@@ -123,16 +124,10 @@ def simulate_block(p, rng, switch_step, adjustment, alpha, start_cost, error_cos
         max_steps=MAX_STEPS + 3,  # a commit after step 50 ('cap') is a timeout
         rng=rng,
     )
-    timeout = (sim["commit_type"] == "cap").to_numpy()
-    rt = np.where(timeout, MAX_STEPS, sim["RT"].to_numpy())
-    error = (sim["correct"].to_numpy() == 0) & ~timeout
-    n = int(np.searchsorted(np.cumsum(rt + start_cost + error_cost * error), BUDGET, side="right"))
+    scored = score_rc_trials(sim, switch_step, reward, start_cost, error_cost)
+    n = int(np.searchsorted(np.cumsum(scored["steps_used"]), BUDGET, side="right"))
     sim = sim.iloc[:n].copy()
-    sim["timeout"] = timeout[:n]
-    (gain_pre, loss_pre), (gain_post, loss_post) = reward
-    post = (sim["RT"].to_numpy() - 1) >= switch_step
-    gain, loss = np.where(post, gain_post, gain_pre), np.where(post, loss_post, loss_pre)
-    sim["coins"] = np.where(sim["timeout"], 0, np.where(sim["correct"] == 1, gain, -loss))
+    sim[["timeout", "coins"]] = scored.iloc[:n][["timeout", "coins"]]
     sim["trial_number"] = np.arange(1, n + 1)
     return sim
 

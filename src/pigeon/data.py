@@ -7,7 +7,7 @@ docstring for its source).
 Main pipeline
 -------------
 1. ``get_data_table`` — reads each subject's CSV file (one folder per task:
-   OL, MX, PD, MXSC), calls ``get_bounds`` on the step sequences, optionally
+   OL, MX, PD, MXSC, RC), calls ``get_bounds`` on the step sequences, optionally
    relabels the six blocks of OL/MX/PD as three conditions, and, if asked,
    applies ``apply_bias_corrections``.
 2. ``get_bounds`` — from the step sequences infers each trial's bound (the
@@ -49,6 +49,9 @@ import scipy.io
 from .path_defaults import RAW_DATA_DIR
 
 WALL = 0.75  # screen-edge limit; trials where any step position reaches |WALL| are flagged wall_hit = True
+# RC task: block_index from the block's reward schedule (coins per correct before, after the switch), in MXSC's
+# numbering (1/2 fixed low/high, 3/4 rising/falling), since RC presents the fixed and the change blocks in random order.
+RC_BLOCK_INDEX = {(1, 1): 1, (3, 3): 2, (1, 3): 3, (3, 1): 4}
 
 
 def get_data_table(
@@ -68,10 +71,11 @@ def get_data_table(
     ----------
     task_type : str
         'OL' (blocked SNR, cohort 1), 'MX' (mixed SNR, cohort 2), 'PD'
-        (predefined bound), or 'MXSC' (change-point task). Reads
+        (predefined bound), 'MXSC' (change-point task) or 'RC' (reward-change
+        task). Reads
         ``data_dir/<task_type>/*.csv``.
 
-        - 'OL', 'MX' and 'MXSC' are online tasks: the bound, DT and RT are
+        - 'OL', 'MX', 'MXSC' and 'RC' are online tasks: the bound, DT and RT are
           inferred from the step sequences by ``get_bounds``.
         - 'PD': the subject chooses the bound before the trial starts, so the
           bound is ``predefined_bound`` signed by the choice (right = +), DT =
@@ -81,10 +85,18 @@ def get_data_table(
           which the SNR switched, read from the task's ``switch_time`` column
           (0 outside blocks 3/4). A session abandoned before block 3 has no
           ``switch_time`` column; its ``change_point`` is all 0.
+        - 'RC': one SNR throughout; the reward per coin switches instead.
+          ``block_index`` follows MXSC's numbering, set from each block's
+          reward schedule (``RC_BLOCK_INDEX``): 1/2 fixed low/high reward, 3/4
+          rising/falling. ``presented_block`` keeps the order run (blocks 1-2
+          are the fixed blocks in random order, 3-4 the change blocks), and
+          ``reward_pre``/``reward_post`` the coins won (and lost) per trial
+          before and after the switch. ``change_point`` is ``switch_time``, as
+          for MXSC.
     data_dir : str or Path
         Top-level raw-data directory.
     blocks : 'all' or list of int
-        Raw block numbers to load.
+        Raw block numbers to load (for 'RC', ``block_index`` values).
     combine_snr : bool
         OL/MX/PD only: relabel the six blocks as three conditions. If block 1
         has a single SNR (OL, PD: blocks 4-6 repeat the conditions of 1-3 at
@@ -107,15 +119,21 @@ def get_data_table(
         subject_index, block_index, trial_number, bound, abs_bound, RT, DT,
         change_point, choice, correct, coin_count, snr, step_std, steps,
         congruence, rt_cutoff, rt_below_cutoff, wall_hit
+        (plus presented_block, reward_pre, reward_post for 'RC')
     """
-    is_online = task_type in ("OL", "MX", "MXSC")
-    is_cp = task_type == "MXSC"
+    is_online = task_type in ("OL", "MX", "MXSC", "RC")
+    is_cp = task_type in ("MXSC", "RC")
+    is_rc = task_type == "RC"
 
     files = sorted(glob.glob(os.path.join(data_dir, task_type, "*.csv")))
     all_tables = []
 
     for subject_index, fpath in enumerate(files, start=1):
         raw = pd.read_csv(fpath, encoding="utf-8-sig")
+        if is_rc:
+            raw["presented_block"] = raw["block_number"]
+            schedule = zip(raw["coins_gained_pre"], raw["coins_gained_post"])
+            raw["block_number"] = [RC_BLOCK_INDEX.get((a, b), np.nan) for a, b in schedule]
 
         lg = raw["trial_number"].notna()
         if isinstance(blocks, list):
@@ -154,6 +172,8 @@ def get_data_table(
             ]
             if is_cp and "switch_time" in raw.columns:
                 cols.append("switch_time")
+            if is_rc:
+                cols += ["presented_block", "coins_gained_pre", "coins_gained_post"]
             tmp = raw.loc[lg, cols].reset_index(drop=True)
 
         n_trials = len(tmp)
@@ -182,6 +202,10 @@ def get_data_table(
             "congruence": [None] * n_trials,
             "rt_cutoff": np.ones(n_trials),
         }
+        if is_rc:
+            rows["presented_block"] = tmp["presented_block"].to_numpy(dtype=float)
+            rows["reward_pre"] = tmp["coins_gained_pre"].to_numpy(dtype=float)
+            rows["reward_post"] = tmp["coins_gained_post"].to_numpy(dtype=float)
 
         # Parse steps and choices per trial
         for tt in range(n_trials):

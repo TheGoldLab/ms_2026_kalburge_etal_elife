@@ -1,4 +1,4 @@
-"""Anticipation and step at the change point, each as a difference between matched blocks (MXSC).
+"""Anticipation and step at the change point, each as a difference between matched blocks (MXSC or RC).
 
 Subjects collapse their bounds within a trial whether or not a change point is
 coming, so an absolute pre-change slope mostly measures that collapse. This
@@ -27,24 +27,35 @@ point; the SNR change itself never enters the likelihood (it uses the
 on-screen positions), so a pseudo change point only sets the window and the
 step time.
 
-Writes data/processed/stopping_fits_cp_matched.pkl (one row per subject x
-block), for Figure06_cpSummary. Run from the project root (about a minute):
+The same analysis runs on the reward-change (RC) task with ``--task RC``: one
+SNR throughout, the reward switches at the change point (blocks 1/2 fixed
+low/high reward, 3/4 rising/falling), so ``bound_scale`` in the fixed vs. the
+change block also gives the pre-change level. It reads
+stopping_fits_rc_plateau_pair.pkl and writes stopping_fits_rc_matched.pkl.
 
-    uv run python scripts/run_stopping_fits_cp_matched.py > data/processed/stopping_fits_cp_matched.log 2>&1
+Writes data/processed/stopping_fits_cp_matched.pkl (one row per subject x
+block), for Figure06_cpSummary (RC: stopping_fits_rc_matched.pkl, for
+Figure07_rcSummary). Run from the project root (about a minute):
+
+    uv run python scripts/run_stopping_fits_cp_matched.py [--task RC] > data/processed/stopping_fits_cp_matched.log 2>&1
+
+``--data-dir`` and ``--out-dir`` re-point the raw and processed folders.
 """
 
+import argparse
 import time
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
+from pigeon.path_defaults import RAW_DATA_DIR
 from pigeon.stopping import KNEE_PARAMS, NDT_VALUES, fit_stopping_models, get_stopping_model_trials
 
 OUT_DIR = Path("data/processed")
 BLOCKS = [1, 2, 3, 4]
-BASE = "cp_plateau_pair"
-MATCHED_CP_BLOCK = {1: 3, 2: 4}  # fixed block -> change-point block with the same starting SNR
+FILE_PREFIX = {"MXSC": "cp", "RC": "rc"}
+MATCHED_CP_BLOCK = {1: 3, 2: 4}  # fixed block -> change-point block with the same starting SNR (RC: reward)
 FROZEN = ("bound_cv", "guess_rate", "lapse_rate", "anticipation_rate")
 
 
@@ -76,15 +87,17 @@ def frozen_params(base_rows):
     return fixed
 
 
-def main():
-    d = get_stopping_model_trials("MXSC", BLOCKS)
+def main(task="MXSC", data_dir=RAW_DATA_DIR, out_dir=OUT_DIR):
+    prefix = FILE_PREFIX[task]
+    d = get_stopping_model_trials(task, BLOCKS, data_dir=data_dir)
     n_blocks = d.groupby("subject_index")["block_index"].nunique()
     d = d[d["subject_index"].isin(n_blocks.index[n_blocks == len(BLOCKS)])].copy()
     d["pair"] = np.where(d["block_index"].isin([1, 3]), "low", "high")
-    base = pd.read_pickle(OUT_DIR / f"stopping_fits_{BASE}.pkl")
+    base_file = Path(out_dir) / f"stopping_fits_{prefix}_plateau_pair.pkl"
+    base = pd.read_pickle(base_file)
     missing = set(d["subject_index"]) - set(base["subject_index"])
     if missing:
-        raise ValueError(f"subjects without a {BASE} fit: {sorted(missing)}")
+        raise ValueError(f"subjects without a fit in {base_file.name}: {sorted(missing)}")
     d = add_pseudo_change_points(d)
     subject_kwargs = {s: {"fixed": frozen_params(rows)} for s, rows in base.groupby("subject_index")}
     t0 = time.time()
@@ -96,15 +109,20 @@ def main():
         post_params=("bound_scale", "pre_slope"),
         pre_slope_anchor="change_point",
         smooth_penalty=0.0,
-    ).assign(task="MXSC", variant="cp_matched")
+    ).assign(task=task, variant=f"{prefix}_matched")
     n_bad = int((~f.groupby("subject_index").success.first()).sum())
     log(
-        f"cp_matched: {f.subject_index.nunique()} subjects in {(time.time() - t0) / 60:.1f} min; {n_bad} did not converge"
+        f"{prefix}_matched: {f.subject_index.nunique()} subjects in {(time.time() - t0) / 60:.1f} min; {n_bad} did not converge"
     )
-    out = OUT_DIR / "stopping_fits_cp_matched.pkl"
+    out = Path(out_dir) / f"stopping_fits_{prefix}_matched.pkl"
     f.to_pickle(out)
     log(f"wrote {out}")
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--task", default="MXSC", choices=list(FILE_PREFIX))
+    parser.add_argument("--data-dir", type=Path, default=RAW_DATA_DIR)
+    parser.add_argument("--out-dir", type=Path, default=OUT_DIR)
+    args = parser.parse_args()
+    main(args.task, args.data_dir, args.out_dir)

@@ -2,14 +2,14 @@
 Tests for pigeon.data: trial-level helpers on small hand-built tables with known answers.
 
 Covers the steps before the decision (signed toward the choice), the bias-correction inversion
-(``apply_bias_corrections``; no figure uses it, but it stays available), and the per-subject bound
-summary.
+(``apply_bias_corrections``; no figure uses it, but it stays available), the per-subject bound
+summary, and the RC task's block numbering in ``get_data_table``.
 """
 
 import numpy as np
 import pandas as pd
 
-from pigeon.data import get_steps_before_decision
+from pigeon.data import get_data_table, get_steps_before_decision
 
 
 def test_steps_before_decision_signed_toward_choice():
@@ -87,3 +87,46 @@ def test_bound_summary_by_block_snr_and_dt():
     np.testing.assert_allclose(s[0, 0, 1, 2], [0.3, np.nan, 1])
     pooled = get_bound_summary(d, split_by_snr=False, max_rt="all")
     np.testing.assert_allclose(pooled[0, 0, 0, 0, [0, 2]], [0.3, 3])
+
+
+def test_rc_blocks_are_numbered_by_reward_schedule(tmp_path):
+    """
+    RC blocks run in random order get MXSC's numbering from their reward schedule; the switch step is the change
+    point in the change blocks only, and rows without a trial (the conditions-file rows) are skipped.
+    """
+    rng = np.random.default_rng(0)
+    # presented order: fixed high, fixed low, falling, rising (coins per correct before, after the switch)
+    schedules = [(3, 3, None), (1, 1, None), (3, 1, 12), (1, 3, 12)]
+    rows = []
+    for presented, (pre, post, switch) in enumerate(schedules, start=1):
+        rows.append({"tc_block_type": "x"})
+        for tt in range(1, 31):
+            sign = rng.choice([-1, 1])
+            steps = np.round(np.cumsum(rng.normal(0.01 * sign, 0.05, int(rng.integers(5, 20)))), 4)
+            choice = "right" if steps[-1] > 0 else "left"
+            row = {
+                "block_number": presented,
+                "trial_number": tt,
+                "pigeon_steps": str(steps.tolist()),
+                "choice": choice,
+                "correct": "right" if sign > 0 else "left",
+                "steps_count": 0,
+                "step_mean_val": 0.01 * sign,
+                "step_std_val": 0.05,
+                "coins_count": 0,
+                "coins_gained_pre": pre,
+                "coins_gained_post": post,
+            }
+            if switch:
+                row["switch_time"] = switch
+            rows.append(row)
+    (tmp_path / "RC").mkdir()
+    pd.DataFrame(rows).to_csv(tmp_path / "RC" / "s1.csv", index=False)
+
+    d = get_data_table("RC", data_dir=tmp_path, combine_snr=False)
+    cols = ["block_index", "reward_pre", "reward_post", "change_point"]
+    assert (d.groupby("presented_block")[cols].nunique() == 1).all().all()
+    blocks = d.groupby("presented_block")[cols].first()
+    assert blocks.to_numpy().tolist() == [[2, 3, 3, 0], [1, 1, 1, 0], [4, 3, 1, 12], [3, 1, 3, 12]]
+    assert len(d) == 120
+    assert get_data_table("RC", data_dir=tmp_path, blocks=[3], combine_snr=False)["presented_block"].eq(4).all()
