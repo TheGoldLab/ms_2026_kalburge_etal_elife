@@ -11,15 +11,16 @@ extra steps. The error charge is the one cost participants need to weigh: withou
 optimum is to respond after 1–2 steps, which leaves the falling-reward block nothing to test; a start
 cost alone does the same job but costs more trials (notebooks/design/Design_rcTask.ipynb).
 
-Bonus targets are the simulated median coins per block (notebooks/design/Design_rcTask.ipynb, section 4),
-rounded to a multiple of 5, so about half of participants should reach each one.
+Bonus targets are 65% of the ideal observer's coins per block, rounded to a multiple of 5
+(notebooks/design/Design_rcTask.ipynb, section 4); for the change blocks, at the median simulated switch step (10).
+Among simulated MXSC-like participants, about 50 / 40 / 25 / 20% reach them (in table order).
 
 | Block (`tc_block_type`) | Coins (correct / error) | Bonus target |
 |---|---|---|
 | `fixed_low` | +1 / -1 (cactus icon) | 25 |
-| `fixed_high` | +3 / -3 (tree icon) | 70 |
-| `change_low` (rising reward) | +1 / -1, then +3 / -3 from the switch step on | 55 |
-| `change_high` (falling reward) | +3 / -3, then +1 / -1 from the switch step on | 55 |
+| `fixed_high` | +3 / -3 (tree icon) | 80 |
+| `change_low` (rising reward) | +1 / -1, then +3 / -3 from the switch step on | 70 |
+| `change_high` (falling reward) | +3 / -3, then +1 / -1 from the switch step on | 75 |
 
 The two fixed blocks run first in random order, then the two change blocks in random
 order (saved in the `block_order` column). The switch step is the participant's median
