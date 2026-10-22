@@ -27,6 +27,7 @@ from pigeon.stopping import (
     get_choice_probabilities,
     get_commit_sources,
     get_commit_type_probabilities,
+    get_guess_share,
     get_plateau_at_limit,
     get_plateau_edge_fit,
     simulate_stopping_data_table,
@@ -357,10 +358,51 @@ def test_plateau_at_limit_flags_both_limits():
 
 
 def test_plateau_edge_fit():
-    """Edge fits are plateaus at a fit limit or above the screen edge (0.75); NaN is not."""
-    f = pd.DataFrame({"bound_scale": [0.002, 0.05, 0.75, 0.76, 1.5, 2.0, np.nan]})
-    assert get_plateau_edge_fit(f).tolist() == [True, False, False, True, True, True, False]
-    assert get_plateau_edge_fit(f, edge_max=0.8).tolist() == [True, False, False, False, True, True, False]
+    """
+    Edge fits are plateaus at a fit limit, or above the screen edge (0.75) with mostly guessed commits; a plateau
+    above the edge with mostly bound commits is kept; NaN is not an edge fit. Without guess shares, a plateau above
+    the edge raises.
+    """
+    f = pd.DataFrame(
+        {
+            "bound_scale": [0.002, 0.05, 0.75, 0.76, 1.5, 2.0, np.nan],
+            "guess_share": [0.9, 0.9, 0.9, 0.9, 0.1, 0.1, np.nan],
+        }
+    )
+    assert get_plateau_edge_fit(f).tolist() == [True, False, False, True, False, True, False]
+    assert get_plateau_edge_fit(f, edge_max=0.8).tolist() == [True, False, False, False, False, True, False]
+    with pytest.raises(ValueError, match="guess_share"):
+        get_plateau_edge_fit(f.drop(columns="guess_share"))
+    assert not get_plateau_edge_fit(f.drop(columns="guess_share").iloc[[1, 2]]).any()  # nothing above the edge
+
+
+def test_guess_share_separates_guessers_from_bound_crossers():
+    """
+    Under the true model, the guess share matches the simulated fraction of guessed commits: low for a block of
+    bound crossings, near 1 for a bound far above the screen edge; grouped by subject and condition.
+    """
+    rows, parts = [], []
+    for si, (scale, guess) in enumerate([(0.2, 0.01), (5.0, 0.3)], start=1):
+        parts.append(
+            _sim(1500, 0.02, 20 + si, bound_scale=scale, guess_rate=guess).assign(subject_index=si, condition="B1")
+        )
+        rows.append(
+            {
+                "subject_index": si,
+                "group": "B1",
+                **TRUE,
+                "bound_scale": scale,
+                "guess_rate": guess,
+                "ndt_p1": NDT_PROBS[0],
+                "ndt_p2": NDT_PROBS[1],
+                **{f"log_h_k{k}": 0.0 for k in KNOTS},
+            }
+        )
+    d = pd.concat(parts, ignore_index=True)
+    share = get_guess_share(d, pd.DataFrame(rows))
+    true_share = d.commit_type.isin(["guess", "anticipation"]).groupby([d.subject_index, d.condition]).mean()
+    np.testing.assert_allclose(share.to_numpy(), true_share.to_numpy(), atol=0.03)
+    assert share.loc[(1, "B1")] < 0.2 and share.loc[(2, "B1")] > 0.9
 
 
 def test_choice_probabilities_are_calibrated():

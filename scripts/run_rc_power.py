@@ -37,7 +37,7 @@ are dropped. Per participant, change block minus matched fixed block (LH - F1, H
     step  = log(bound_scale_post / bound_scale)
 
 Each effect is tested across the cohort's participants (Wilcoxon signed-rank, two-sided);
-participants with an edge fit in any block (pigeon.stopping.get_plateau_edge_fit) are left out
+participants with a plateau at a fit limit or above the screen edge in any block are left out
 and counted.
 
 Writes data/processed/rc_power_s<start>_e<error>.pkl (one row per cohort and alpha: medians and
@@ -59,7 +59,13 @@ import scipy.stats
 
 from pigeon.ideal_observer import MAX_STEPS, RC_STEP_MEAN, RC_STEP_STD, get_optimal_bounds
 from pigeon.incentives import score_rc_trials
-from pigeon.stopping import KNEE_PARAMS, fit_stopping_models, get_plateau_edge_fit, simulate_stopping_trials
+from pigeon.stopping import (
+    KNEE_PARAMS,
+    PLATEAU_EDGE_MAX,
+    fit_stopping_models,
+    get_plateau_at_limit,
+    simulate_stopping_trials,
+)
 
 DATA_DIR = Path("data/processed")
 BUDGET = 1000
@@ -75,11 +81,17 @@ def log(msg):
     print(f"{time.strftime('%Y-%m-%d %H:%M:%S')}  {msg}", flush=True)
 
 
+def _at_limit_or_above_edge(fits):
+    # The rule these simulations were run with (rc_power_*.pkl); pigeon.stopping.get_plateau_edge_fit has since
+    # kept plateaus above the edge whose commits are mostly bound crossings, and Figure 7 excludes no fits.
+    return get_plateau_at_limit(fits) | (fits["bound_scale"] > PLATEAU_EDGE_MAX)
+
+
 def load_pool():
     """MXSC block-1 stage-1 fits that converged and are not edge fits."""
     f = pd.read_pickle(DATA_DIR / "stopping_fits_cp_plateau_pair.pkl")
     b1 = f[(f["group"] == "B1") & f["success"].astype(bool)]
-    return b1[~get_plateau_edge_fit(b1)].reset_index(drop=True)
+    return b1[~_at_limit_or_above_edge(b1)].reset_index(drop=True)
 
 
 def get_optimal_adjustments(start_cost, error_cost, switch_steps):
@@ -171,7 +183,7 @@ def fit_cohort(trials, truth):
 
 def get_effects(fits):
     """Cohort medians and Wilcoxon p values of level, tilt and step (change minus matched fixed block)."""
-    edge = get_plateau_edge_fit(fits.assign(bound_scale=fits[["bound_scale", "bound_scale_post"]].max(axis=1)))
+    edge = _at_limit_or_above_edge(fits.assign(bound_scale=fits[["bound_scale", "bound_scale_post"]].max(axis=1)))
     bad = set(fits.loc[edge | ~fits["success"].astype(bool), "subject_index"])
     f = fits[~fits["subject_index"].isin(bad)].set_index(["subject_index", "group"])
     out = {"n_excluded": len(bad)}
