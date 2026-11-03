@@ -22,6 +22,8 @@ from pigeon.stopping import (
     KNEE_PARAMS,
     KNOTS,
     _knee_log_h,
+    _Layout,
+    _pre_cp_offsets,
     bound_time_course,
     fit_stopping_model,
     get_choice_probabilities,
@@ -88,6 +90,54 @@ def test_zero_sensory_noise_is_exact_crossing():
     assert np.isfinite(nll)
 
 
+def test_ramp_offsets_cover_the_last_steps_before_the_change_point():
+    """A ramp of L steps is 1..L over the L steps before the change point, 0 elsewhere, cut short by early ones."""
+    off = _pre_cp_offsets(np.arange(10), [8, 2, 0], anchor=3)
+    assert np.array_equal(off[0], [0, 0, 0, 0, 0, 1, 2, 3, 0, 0])
+    assert np.array_equal(off[1], [2, 3, 0, 0, 0, 0, 0, 0, 0, 0])  # change point 2: only the ramp's end fits
+    assert not off[2].any()  # no change point
+    with pytest.raises(ValueError):
+        _pre_cp_offsets(np.arange(10), [8], anchor=0)
+
+
+def test_post_parameters_only_for_groups_with_change_points():
+    """Groups without change-point trials get no free post parameters and keep their pre values."""
+    lay = _Layout(
+        3,
+        ("bound_scale", "pre_slope"),
+        2,
+        "shared",
+        len(KNOTS),
+        None,
+        time_course_form="knee",
+        post_groups=[False, True, False],
+    )
+    sizes = {n: k for n, k, _ in lay.spec}
+    assert sizes["bound_scale_post"] == 1 and sizes["slope_pre"] == 1
+    names = [n for n, k, _ in lay.spec for _ in range(k)]
+    assert lay.owners(False)[names.index("bound_scale_post")] == 1
+    theta = np.zeros(len(names))
+    theta[names.index("bound_scale_post")] = np.log(0.5)
+    p = lay.unpack(theta)
+    assert np.allclose(p["bound_scale_post"], [p["bound_scale"][0], 0.5, p["bound_scale"][2]])
+    assert p["slope_pre"][0] == 0 and p["slope_pre"][2] == 0
+
+
+def test_nll_prefers_the_generating_ramp_and_extra_late_slope():
+    """Trials simulated with a pre-change ramp, or with an extra late slope, are fit best by the generating form."""
+    knee = (0.3, 4.0, -0.01)
+    cps = np.random.default_rng(40).integers(6, 16, 3000)
+    common = {"change_point": cps, "generative_mean_post": 0.02, "bound_scale_post": 0.15, "knee_shape": knee}
+    truth = {**TRUE, "ndt_probs": NDT_PROBS, "bound_scale_post": 0.15, **dict(zip(KNEE_PARAMS, knee))}
+    ramp = _sim(3000, 0.02, 41, slope_pre=-0.15, pre_slope_anchor=5, **common).assign(block_index=3)
+    nll = lambda d, extra, **kw: stopping_model_nll(d, {**truth, **extra}, group_col="block_index", **kw)
+    assert nll(ramp, {"slope_pre": -0.15}, pre_slope_anchor=5) < nll(ramp, {"slope_pre": -0.15})
+    assert nll(ramp, {"slope_pre": -0.15}, pre_slope_anchor=5) < nll(ramp, {"extra_late_slope": -0.03})
+    late = _sim(3000, 0.02, 42, extra_late_slope=-0.03, **common).assign(block_index=3)
+    assert nll(late, {"extra_late_slope": -0.03}) < nll(late, {})
+    assert nll(late, {"extra_late_slope": -0.03}) < nll(late, {"slope_pre": -0.1}, pre_slope_anchor=5)
+
+
 @pytest.mark.slow
 def test_fit_recovers_parameters_and_time_course():
     """The fit recovers the bound, guess rate, sensory noise, NDT and the 'knots' time course from 4000 trials."""
@@ -152,6 +202,36 @@ def test_fit_recovers_pre_change_point_slope_and_step():
     assert abs(p["slope_pre"] - 0.05) < 0.02
     assert abs(p["bound_scale"] - 0.2) < 0.025
     assert abs(p["bound_scale_post"] - 0.14) < 0.025
+
+
+@pytest.mark.slow
+def test_fit_recovers_ramp_and_extra_late_slope_against_a_fixed_block():
+    """
+    With a fixed block sharing the shape, a change block's pre-change ramp (model d) and its own extra late
+    slope (model e) are each recovered, and the fixed block gets no post parameters.
+    """
+    knee = (0.3, 4.0, -0.01)
+    cps = np.random.default_rng(50).integers(6, 16, 3000)
+    fixed_block = _sim(3000, 0.02, 51, knee_shape=knee).assign(condition="B1")
+    kw = {"group_col": "condition", "smooth_penalty": 0.0}
+    for seed, gen, post_param, fit_kw, col, true in [
+        (52, {"slope_pre": -0.15, "pre_slope_anchor": 5}, "pre_slope", {"pre_slope_anchor": 5}, "slope_pre", -0.15),
+        (53, {"extra_late_slope": -0.03}, "extra_late_slope", {}, "extra_late_slope", -0.03),
+    ]:
+        change = _sim(
+            3000, 0.02, seed, change_point=cps, generative_mean_post=0.02, bound_scale_post=0.15, knee_shape=knee, **gen
+        ).assign(condition="B3")
+        r = fit_stopping_model(
+            pd.concat([fixed_block, change], ignore_index=True),
+            post_params=("bound_scale", post_param),
+            **fit_kw,
+            **kw,
+        )
+        t = r["params"].set_index("group")
+        assert r["n_params"] == 2 * 5 + 3 + 1 + 1 + 2  # post level and slope for B3 only
+        assert np.isnan(t.loc["B1", col]) and np.isnan(t.loc["B1", "bound_scale_post"])
+        assert abs(t.loc["B3", col] - true) < abs(true) / 3
+        assert abs(t.loc["B3", "bound_scale_post"] - 0.15) < 0.03
 
 
 @pytest.mark.slow
@@ -484,6 +564,31 @@ def test_fit_with_fixed_shape_noise_and_ndt():
     assert abs(p["late_slope"] - knee[2]) < 0.02
     r0 = fit_stopping_model(d, group_col=None, fixed={**fixed, "late_slope": 0.0})
     assert r0["nll"] > r["nll"] + 2  # a flat late segment fits worse
+
+
+@pytest.mark.slow
+def test_warm_start_from_an_earlier_fit():
+    """
+    A warm start from a fit's own rows begins at that fit and keeps it; one from a nested fit (no post-change
+    plateau, shapes per pair) reaches the multi-start fit of the larger model.
+    """
+    d = pd.concat(
+        [
+            _sim(800, 0.02, 31, knee_shape=(0.5, 4.0, -0.02)).assign(condition="B1", pair="lo"),
+            _sim(800, 0.02, 32, change_point=6, bound_scale_post=0.13, knee_shape=(0.5, 4.0, -0.02)).assign(
+                condition="B3", pair="lo"
+            ),
+        ],
+        ignore_index=True,
+    )
+    kw = {"group_col": "condition", "time_course_col": "pair"}
+    full = fit_stopping_model(d, post_params=("bound_scale",), **kw)
+    at_start = fit_stopping_model(d, post_params=("bound_scale",), start_fit=full["params"], max_evals=1, **kw)
+    assert abs(at_start["nll"] - full["nll"]) < 0.01  # max_evals=1 still allows one line search
+    nested = fit_stopping_model(d, **kw)
+    warm = fit_stopping_model(d, post_params=("bound_scale",), start_fit=nested["params"], **kw)
+    assert warm["n_params"] == full["n_params"]
+    assert warm["nll"] < full["nll"] + 0.05
 
 
 def test_simulated_data_table_keeps_trial_order():

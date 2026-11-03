@@ -41,7 +41,15 @@ position is shown for 200 ms (``UPDATE_INTERVAL`` in the task code).
    ``pre_slope_anchor='start'`` the tilt is ``slope_pre * (j - 1)`` instead:
    a function of elapsed steps only, as a subject who cannot know the
    coming change point must use (the change-point anchor makes the early
-   bound depend on when the change will happen).
+   bound depend on when the change will happen). With an integer
+   ``pre_slope_anchor`` L the slope is a ramp over the last L steps before the
+   change point only (``slope_pre * k`` at step change_point - L - 1 + k,
+   k = 1..L; 0 earlier), so ``bound_scale`` is the bound before the ramp.
+   Optionally (``post_params`` 'extra_late_slope') ``log theta`` changes by an
+   extra ``extra_late_slope`` per step after the knee on every trial of the
+   group: a group-specific collapse on elapsed time, the alternative to a ramp
+   tied to the change point. Post-change parameters are free only for groups
+   with change-point trials.
 3. **Sensory noise.** The subject sees ``y_j = x_j + e_j`` with independent
    ``e_j ~ N(0, sensory_std^2)``, and commits at the first j >= 1 with
    ``|y_j| >= b_j``, choosing the side crossed. ``sensory_std = 0`` gives exact
@@ -107,6 +115,8 @@ positions (no bias correction; the likelihood accounts for overshoot).
 
 from __future__ import annotations
 
+import functools
+
 import numpy as np
 import pandas as pd
 import scipy.optimize
@@ -123,6 +133,10 @@ GROUP_PARAMS = ("bound_scale", "bound_cv", "guess_rate", "lapse_rate", "anticipa
 POST_PARAMS = ("bound_scale", "guess_rate")
 POST_SLOPE = "slope"  # post_params entry for the extra post-change-point slope of log theta (``slope_post``)
 PRE_SLOPE = "pre_slope"  # post_params entry for the pre-change-point slope of log theta (``slope_pre``)
+# post_params entry for an extra per-group late slope after the knee, whole trial (``extra_late_slope``)
+EXTRA_LATE_SLOPE = "extra_late_slope"
+# Per-group parameters that exist only for groups with change-point trials (see _Layout).
+_POST_ONLY = ("slope_post", "slope_pre", "extra_late_slope")
 SHARED_PARAMS = ()  # default: every per-group parameter is separate per group
 TIME_COURSES = ("flat", "shared", "per_group")
 TIME_COURSE_FORMS = ("knots", "knee")
@@ -150,6 +164,13 @@ def _gamma_ppf(u, cv):
     """Quantiles of a mean-1 gamma with coefficient of variation cv (broadcastable)."""
     shape = 1.0 / np.asarray(cv, float) ** 2
     return scipy.stats.gamma.ppf(u, a=shape, scale=1.0 / shape)
+
+
+@functools.cache
+def _gauss_legendre_01(n_quad):
+    """Gauss-Legendre nodes and weights on [0, 1] (cached: computing them is a costly eigenproblem)."""
+    gl_x, gl_w = np.polynomial.legendre.leggauss(n_quad)
+    return (gl_x + 1) / 2, gl_w / 2
 
 
 def _log_h(log_h_knots, knots, num_steps):
@@ -209,15 +230,24 @@ def _pre_cp_offsets(steps, cp, anchor="change_point"):
     """
     (n, len(steps)) multipliers of ``slope_pre`` in log theta.
 
-    ``j - change_point`` (anchor 'change_point') or ``j - 1`` (anchor 'start')
-    at steps before a trial's change point, 0 at and after it and on trials
-    without one (cp <= 0).
+    ``j - change_point`` (anchor 'change_point'), ``j - 1`` (anchor 'start'), or,
+    for an integer anchor L, a ramp over the last L steps before the change point:
+    0 up to step change_point - L - 1, then 1, 2, ..., L at steps
+    change_point - L, ..., change_point - 1 (cut short when the change point is
+    earlier than step L + 1). Nonzero only at steps before a trial's change point,
+    and 0 on trials without one (cp <= 0).
     """
-    if anchor not in PRE_SLOPE_ANCHORS:
-        raise ValueError(f"pre_slope_anchor must be one of {PRE_SLOPE_ANCHORS}; got {anchor!r}.")
+    is_ramp = isinstance(anchor, (int, np.integer)) and not isinstance(anchor, bool)
+    if not is_ramp and anchor not in PRE_SLOPE_ANCHORS:
+        raise ValueError(f"pre_slope_anchor must be one of {PRE_SLOPE_ANCHORS} or an int; got {anchor!r}.")
+    if is_ramp and anchor < 1:
+        raise ValueError(f"a ramp pre_slope_anchor must be >= 1 step; got {anchor}.")
     j = np.asarray(steps, float)[None, :]
     cp = np.asarray(cp, float)[:, None]
-    off = j - cp if anchor == "change_point" else np.maximum(j - 1.0, 0.0)
+    if is_ramp:
+        off = np.maximum(j - cp + anchor + 1, 0.0)
+    else:
+        off = j - cp if anchor == "change_point" else np.maximum(j - 1.0, 0.0)
     return np.where((cp > 0) & (j < cp), off, 0.0)
 
 
@@ -575,6 +605,11 @@ def _trial_likelihood_padded(
         if steps_to_cp is None:
             raise ValueError("slope_pre needs steps_to_cp (see _pre_cp_offsets).")
         theta = theta * np.exp(np.asarray(p["slope_pre"])[group_idx][:, None] * steps_to_cp)
+    if "extra_late_slope" in p and np.any(np.asarray(p["extra_late_slope"]) != 0):
+        knee = np.asarray(p["knee"], float)[shape_idx][:, None]
+        theta = theta * np.exp(
+            np.asarray(p["extra_late_slope"])[group_idx][:, None] * np.maximum(np.arange(L) - knee, 0.0)
+        )
     kappa = (1.0 / np.asarray(p["bound_cv"], float) ** 2)[group_idx]  # gamma shape, mean 1
 
     gr = np.where(
@@ -596,18 +631,19 @@ def _trial_likelihood_padded(
     lo[:, 0] = hi[:, 0] = 0.0
     run_lo = np.maximum.accumulate(np.maximum(lo, 0.0), axis=1)
     run_hi = np.maximum.accumulate(hi, axis=1)
-    gl_x, gl_w = np.polynomial.legendre.leggauss(n_quad)
-    nodes, weights = (gl_x + 1) / 2, gl_w / 2  # Gauss-Legendre on [0, 1]
+    nodes, weights = _gauss_legendre_01(n_quad)
 
     def integrate(k, commit):
         """Integral over m of S_{k-1} (survive) or S_{k-1} * commit-at-k terms (right, left)."""
         a = run_lo[rows, k - 1]
         c = run_hi[rows, k] if commit else run_hi[rows, k - 1]
         c = np.maximum(c, a)
-        ua = scipy.stats.gamma.cdf(a, kappa, scale=1 / kappa)
-        uc = scipy.stats.gamma.cdf(c, kappa, scale=1 / kappa)
+        # Mean-1 gamma (shape kappa, scale 1/kappa) CDF and quantiles, called directly: the scipy.stats
+        # wrappers' argument checks cost more than the functions on these small per-call arrays.
+        ua = scipy.special.gammainc(kappa, kappa * a)
+        uc = scipy.special.gammainc(kappa, kappa * c)
         u = ua[:, None] + (uc - ua)[:, None] * nodes[None, :]
-        m = scipy.stats.gamma.ppf(u, kappa[:, None], scale=1 / kappa[:, None])  # (n, Q)
+        m = scipy.special.gammaincinv(kappa[:, None], u) / kappa[:, None]  # (n, Q)
         kmax = int(k.max())
         b = theta[:, : kmax + 1, None] * m[:, None, :]  # (n, kmax+1, Q)
         xb = xx[:, : kmax + 1, None]
@@ -690,12 +726,20 @@ class _Layout:
         guess_time_course="flat",
         time_course_form="knots",
         n_tc_groups=None,
+        post_groups=None,
     ):
         self.n_groups, self.n_ndt, self.time_course = n_groups, n_ndt, time_course
         self.knee = time_course_form == "knee" and time_course != "flat"
         self.post_params = tuple(q for q in POST_PARAMS if q in post_params)
         self.post_slope = POST_SLOPE in post_params
         self.pre_slope = PRE_SLOPE in post_params
+        self.extra_late_slope = EXTRA_LATE_SLOPE in post_params
+        if self.extra_late_slope and not self.knee:
+            raise ValueError("extra_late_slope needs the knee time-course form.")
+        # Post-change parameters are free only for groups with change-point trials; elsewhere they would
+        # not touch the likelihood (they report NaN), so they would only slow the fit and inflate n_params.
+        self.post_idx = np.arange(n_groups) if post_groups is None else np.flatnonzero(post_groups)
+        n_post = len(self.post_idx)
         self.fixed = dict(fixed or {})
         if "ndt_probs" in self.fixed:
             # Fixed NDT probabilities are held as fixed logits relative to the first NDT value.
@@ -721,11 +765,13 @@ class _Layout:
             ("anticipation_rate", size("anticipation_rate"), _LOGIT_LIMITS),
         ]
         for name in self.post_params:
-            spec.append((f"{name}_post", G, _LOGIT_LIMITS if name == "guess_rate" else _LOG_POS_LIMITS))
+            spec.append((f"{name}_post", n_post, _LOGIT_LIMITS if name == "guess_rate" else _LOG_POS_LIMITS))
         if self.post_slope:
-            spec.append(("slope_post", G, _LATE_SLOPE_LIMITS))
+            spec.append(("slope_post", n_post, _LATE_SLOPE_LIMITS))
         if self.pre_slope:
-            spec.append(("slope_pre", G, _LATE_SLOPE_LIMITS))
+            spec.append(("slope_pre", n_post, _LATE_SLOPE_LIMITS))
+        if self.extra_late_slope:
+            spec.append(("extra_late_slope", n_post, _LATE_SLOPE_LIMITS))
         spec.append(("sensory_std", 1, _LOG_SENSORY_LIMITS))
         spec.append(("ndt_logits", n_ndt - 1, _NDT_LOGIT_LIMITS))
         if self.knee:
@@ -742,6 +788,35 @@ class _Layout:
     def limits(self):
         return [lim for _, size, lim in self.spec for _ in range(size)]
 
+    def is_post(self, name):
+        """Whether ``name`` is a per-group parameter that exists only for groups with change-point trials."""
+        return name.endswith("_post") or name in _POST_ONLY
+
+    def pack(self, start):
+        """Transformed-scale vector from per-name starting values (per-group entries of length n_groups)."""
+        return np.concatenate(
+            [
+                np.asarray(start[name])[self.post_idx] if self.is_post(name) else start[name][:size]
+                for name, size, _ in self.spec
+            ]
+        )
+
+    def owners(self, per_group_shapes):
+        """Group each free parameter belongs to (-1: it affects every group's trials)."""
+        owner = []
+        for name, size, _ in self.spec:
+            if self.is_post(name):
+                owner += list(self.post_idx)
+            elif size == self.n_groups and (name in GROUP_PARAMS or (name in KNEE_PARAMS and per_group_shapes)):
+                owner += list(range(self.n_groups))
+            elif (name == "log_h" and per_group_shapes and self.n_shapes == self.n_groups) or (
+                name == "log_g" and self.n_gshapes == self.n_groups
+            ):
+                owner += list(np.repeat(np.arange(self.n_groups), self.n_free_h))
+            else:
+                owner += [-1] * size
+        return np.array(owner)
+
     def unpack(self, theta):
         out, i = {}, 0
         for name, size, _ in self.spec:
@@ -751,14 +826,20 @@ class _Layout:
         for name in GROUP_PARAMS + tuple(f"{q}_post" for q in self.post_params):
             if name in self.fixed:
                 p[name] = np.broadcast_to(np.asarray(self.fixed[name], float), (self.n_groups,))
-            elif name.startswith(("guess_rate", "lapse_rate", "anticipation_rate")):
-                p[name] = np.broadcast_to(scipy.special.expit(out[name]), (self.n_groups,))
+                continue
+            to_natural = scipy.special.expit if name.startswith(("guess", "lapse", "anticipation")) else np.exp
+            if self.is_post(name):
+                # Groups without change-point trials keep the pre value (never used by the likelihood).
+                p[name] = np.array(p[name.removesuffix("_post")], float)
+                p[name][self.post_idx] = to_natural(out[name])
             else:
-                p[name] = np.broadcast_to(np.exp(out[name]), (self.n_groups,))
+                p[name] = np.broadcast_to(to_natural(out[name]), (self.n_groups,))
         for name in POST_PARAMS:
             p.setdefault(f"{name}_post", p[name])
-        p["slope_post"] = np.asarray(out["slope_post"], float) if "slope_post" in out else np.zeros(self.n_groups)
-        p["slope_pre"] = np.asarray(out["slope_pre"], float) if "slope_pre" in out else np.zeros(self.n_groups)
+        for name in _POST_ONLY:
+            p[name] = np.zeros(self.n_groups)
+            if name in out:
+                p[name][self.post_idx] = out[name]
         p["sensory_std"] = (
             float(self.fixed["sensory_std"]) if "sensory_std" in self.fixed else float(np.exp(out["sensory_std"][0]))
         )
@@ -805,6 +886,49 @@ def _prepare(data_table, group_col):
     return x, lens, choice_pm, group_values, group_idx, post_mask
 
 
+def _start_from_fit(fit_rows, group_values, tc_values, knots, anchor_idx):
+    """
+    Transformed-scale starting values (fit_stopping_model's ``start`` entries) from one subject's earlier fit rows.
+
+    Per-group values follow ``group_values``; shapes follow ``tc_values`` when the
+    earlier fit has one row per (group, time-course value), else its groups. Entries
+    the earlier fit lacks are left out, so the caller's defaults stand.
+    """
+    f = fit_rows.drop_duplicates("group").set_index("group").reindex(group_values)
+    if f["bound_scale"].isna().any():
+        raise ValueError("start_fit has no fitted parameters for some groups.")
+    to_theta = {
+        "bound_scale": np.log,
+        "bound_cv": np.log,
+        "guess_rate": scipy.special.logit,
+        "lapse_rate": scipy.special.logit,
+        "anticipation_rate": scipy.special.logit,
+    }
+    start = {name: fn(f[name].to_numpy(float)) for name, fn in to_theta.items()}
+    for name in POST_PARAMS:
+        post = f[f"{name}_post"].fillna(f[name]) if f"{name}_post" in f else f[name]
+        start[f"{name}_post"] = to_theta[name](post.to_numpy(float))
+    for name in _POST_ONLY:
+        if name in f:
+            start[name] = np.nan_to_num(f[name].to_numpy(float))
+    start["sensory_std"] = np.log(f["sensory_std"].to_numpy(float)[:1])
+    ndt_cols = sorted((c for c in f.columns if c.startswith("ndt_p")), key=lambda c: int(c[5:]))
+    ndt_p = np.maximum(f[ndt_cols].iloc[0].to_numpy(float), 1e-12)
+    start["ndt_logits"] = np.log(ndt_p[1:]) - np.log(ndt_p[0])
+    if tc_values is not None and "time_course_group" in fit_rows:
+        shapes = fit_rows.drop_duplicates("time_course_group").set_index("time_course_group").reindex(tc_values)
+    else:
+        shapes = f
+    if all(c in shapes for c in KNEE_PARAMS) and shapes["knee"].notna().all():
+        start.update({name: shapes[name].to_numpy(float) for name in KNEE_PARAMS})
+    # Guess-rate shapes are per group (or shared), never per time-course value.
+    for prefix, name, rows in (("log_h_k", "log_h", shapes), ("log_g_k", "log_g", f)):
+        cols = [f"{prefix}{k}" for k in knots]
+        if all(c in rows for c in cols) and rows[cols].notna().all().all():
+            start[name] = np.delete(rows[cols].to_numpy(float), anchor_idx, axis=1).ravel()
+    return start
+
+
 def stopping_model_nll(
     data_table,
     params,
@@ -843,8 +967,8 @@ def stopping_model_nll(
     p = {name: np.broadcast_to(np.asarray(params[name], float), (G,)) for name in GROUP_PARAMS}
     for name in POST_PARAMS:
         p[f"{name}_post"] = np.broadcast_to(np.asarray(params.get(f"{name}_post", params[name]), float), (G,))
-    p["slope_post"] = np.broadcast_to(np.asarray(params.get("slope_post", 0.0), float), (G,))
-    p["slope_pre"] = np.broadcast_to(np.asarray(params.get("slope_pre", 0.0), float), (G,))
+    for name in _POST_ONLY:
+        p[name] = np.broadcast_to(np.asarray(params.get(name, 0.0), float), (G,))
     p["sensory_std"] = params["sensory_std"]
     p["log_h"] = np.atleast_2d(params.get("log_h", np.zeros(len(knots))))
     p["log_g"] = np.atleast_2d(params.get("log_g", np.zeros(len(knots))))
@@ -889,6 +1013,7 @@ def fit_stopping_model(
     knee_starts=KNEE_STARTS,
     pre_slope_anchor="change_point",
     group_gradient=True,
+    start_fit=None,
 ):
     """
     Maximum-likelihood fit of the stopping model to one subject's trials.
@@ -910,7 +1035,11 @@ def fit_stopping_model(
         plateau-only post-change model), and optionally 'pre_slope'
         (PRE_SLOPE): a per-group ``slope_pre``, the change in log theta per
         step before the change point (same limits and penalty; anchored at the
-        change point or at step 1, see ``pre_slope_anchor``).
+        change point or at step 1, or a ramp, see ``pre_slope_anchor``), and
+        optionally 'extra_late_slope' (EXTRA_LATE_SLOPE): a per-group extra
+        change in log theta per step after the knee, on all of the group's
+        trials (knee form; same limits and penalty). All of these are free
+        only for groups with change-point trials (others report NaN).
     time_course : {'flat', 'shared', 'per_group'}
         Bound time course across steps (see module docstring). Default
         'shared': one shape per subject (Figure03S01: per-block shapes fit
@@ -979,11 +1108,12 @@ def fit_stopping_model(
         from each and keeps the lowest penalized objective, since the knee
         likelihood can have more than one local minimum. Unused when the knee
         is fixed, for other forms, or when ``x0`` is given.
-    pre_slope_anchor : {'change_point', 'start'}
+    pre_slope_anchor : {'change_point', 'start'} or int
         Form of ``slope_pre``: ``slope_pre * (j - change_point)`` (default; the
-        bound at the change point is ``bound_scale * h``) or ``slope_pre * (j - 1)``
+        bound at the change point is ``bound_scale * h``), ``slope_pre * (j - 1)``
         (the bound at step 1 is ``bound_scale * h``; depends on elapsed steps
-        only), at steps before the change point.
+        only), or, for an int L, a ramp over the last L steps before the change
+        point (see _pre_cp_offsets; ``bound_scale * h`` is the bound before it).
     group_gradient : bool
         Compute the finite-difference gradient group by group (default): a
         parameter that belongs to one group changes only that group's trials,
@@ -991,6 +1121,15 @@ def fit_stopping_model(
         default (step ``sqrt(eps) * max(1, |x|)``), at a fraction of the cost
         when there are several groups. False lets scipy difference the whole
         objective.
+    start_fit : pd.DataFrame or None
+        Warm start: this subject's rows of an earlier fit_stopping_models
+        output (e.g. a nested or neighboring model), added to the
+        ``knee_starts`` starts (pass ``knee_starts=()`` for the warm start
+        alone; it stays in the earlier fit's basin, which on real data can be
+        worse than the multi-start fit by up to ~0.5 log-likelihood units).
+        Parameters are matched by name; any the earlier fit lacks (e.g.
+        ``slope_pre``) keep the default start, and ``bound_scale_post``
+        defaults to that group's ``bound_scale``. Ignored when ``x0`` is given.
 
     Returns
     -------
@@ -1009,11 +1148,10 @@ def fit_stopping_model(
     """
     if data_table["choice"].isna().any():
         raise ValueError("fit_stopping_model: rows with missing choice; select trials first.")
-    unknown = set(post_params) - set(POST_PARAMS + (POST_SLOPE, PRE_SLOPE))
+    allowed = POST_PARAMS + (POST_SLOPE, PRE_SLOPE, EXTRA_LATE_SLOPE)
+    unknown = set(post_params) - set(allowed)
     if unknown:
-        raise ValueError(
-            f"post_params must be a subset of {POST_PARAMS + (POST_SLOPE, PRE_SLOPE)}; got {sorted(unknown)}."
-        )
+        raise ValueError(f"post_params must be a subset of {allowed}; got {sorted(unknown)}.")
     if time_course not in TIME_COURSES or guess_time_course not in TIME_COURSES:
         raise ValueError(f"time_course and guess_time_course must be one of {TIME_COURSES}.")
     if time_course_form not in TIME_COURSE_FORMS:
@@ -1040,6 +1178,7 @@ def fit_stopping_model(
         guess_time_course=guess_time_course,
         time_course_form=time_course_form,
         n_tc_groups=None if tc_values is None else len(tc_values),
+        post_groups=np.bincount(group_idx, weights=post_mask.any(axis=1), minlength=G) > 0,
     )
 
     if x0 is None:
@@ -1057,6 +1196,7 @@ def fit_stopping_model(
             "guess_rate_post": np.full(G, scipy.special.logit(0.02)),
             "slope_post": np.zeros(G),
             "slope_pre": np.zeros(G),
+            "extra_late_slope": np.zeros(G),
             "sensory_std": np.array([np.log(max(0.3 * step_sd, 2e-3))]),
             "ndt_logits": np.zeros(len(ndt_values) - 1),
             "log_h": np.zeros(lay.n_shapes * lay.n_free_h),
@@ -1069,7 +1209,13 @@ def fit_stopping_model(
         multi = lay.knee and "knee" not in lay.fixed
         for knee0 in knee_starts if multi else knee_starts[:1]:
             start["knee"] = np.full(lay.n_shapes, float(knee0))
-            x0s.append(np.concatenate([start[name][:size] for name, size, _ in lay.spec]))
+            x0s.append(lay.pack(start))
+        if start_fit is not None:
+            start.update(_start_from_fit(start_fit, group_values, tc_values, knots, list(knots).index(anchor)))
+            lo, hi = np.array(lay.limits()).T
+            x0s.append(np.clip(lay.pack(start), lo, hi))
+        if not x0s:
+            raise ValueError("no starting point: knee_starts is empty and no start_fit was given.")
     else:
         x0s = [x0]
 
@@ -1099,12 +1245,13 @@ def fit_stopping_model(
             tc_pen = np.sum(p["log_h_start"] ** 2) + np.sum((10 * p["late_slope"]) ** 2)
         else:
             tc_pen = np.sum(np.diff(p["log_h"], axis=1) ** 2)
-        # The post- and pre-change slopes get the late slope's prior (SD 0.5 on the change over 10 steps).
+        # The post- and pre-change slopes and the extra late slope get the late slope's prior (SD 0.5 on the change over 10 steps).
         penalty = (
             tc_pen
             + np.sum(np.diff(p["log_g"], axis=1) ** 2)
             + np.sum((10 * p["slope_post"]) ** 2)
             + np.sum((10 * p["slope_pre"]) ** 2)
+            + np.sum((10 * p["extra_late_slope"]) ** 2)
         )
         return smooth_penalty * penalty
 
@@ -1113,23 +1260,7 @@ def fit_stopping_model(
         nll = nll_of(p)
         return nll + penalty_of(p), nll
 
-    # Group that each free parameter belongs to (-1: it affects every trial).
-    owner = []
-    per_group_shapes = time_course == "per_group" and tc_idx is None
-    for name, size, _ in lay.spec:
-        own = size == G and (
-            name in GROUP_PARAMS
-            or name.endswith("_post")
-            or name == "slope_pre"
-            or (name in KNEE_PARAMS and per_group_shapes)
-        )
-        if own:
-            owner += list(range(G))
-        elif (name == "log_h" and per_group_shapes and lay.n_shapes == G) or (name == "log_g" and lay.n_gshapes == G):
-            owner += list(np.repeat(np.arange(G), lay.n_free_h))
-        else:
-            owner += [-1] * size
-    owner = np.array(owner)
+    owner = lay.owners(per_group_shapes=time_course == "per_group" and tc_idx is None)
     group_rows = [np.flatnonzero(group_idx == g) for g in range(G)]
     upper = np.array([hi for _, hi in lay.limits()])
     fd_step = np.sqrt(np.finfo(float).eps)
@@ -1169,7 +1300,11 @@ def fit_stopping_model(
     )
     p = lay.unpack(res.x)
 
-    slope_cols = (["slope_post"] if lay.post_slope else []) + (["slope_pre"] if lay.pre_slope else [])
+    slope_cols = [
+        name
+        for name, used in zip(_POST_ONLY, (lay.post_slope, lay.pre_slope, lay.extra_late_slope), strict=True)
+        if used
+    ]
     cols = list(GROUP_PARAMS) + [f"{q}_post" for q in lay.post_params] + slope_cols
     table = pd.DataFrame({c: p[c] for c in cols})
     table.insert(0, "group", group_values)
@@ -1243,6 +1378,7 @@ def simulate_stopping_trials(
     slope_post=0.0,
     slope_pre=0.0,
     pre_slope_anchor="change_point",
+    extra_late_slope=0.0,
 ):
     """
     Simulate trials from the stopping model (the generative model fit by fit_stopping_model).
@@ -1284,8 +1420,11 @@ def simulate_stopping_trials(
     slope_pre : float
         Change in log theta per step before the change point, anchored at it
         (``slope_pre * (j - change_point)`` for j < change_point; 0 = none).
-    pre_slope_anchor : {'change_point', 'start'}
+    pre_slope_anchor : {'change_point', 'start'} or int
         Form of ``slope_pre`` (see fit_stopping_model).
+    extra_late_slope : float
+        Extra change in log theta per step after the knee, on every trial
+        (knee form only; 0 = none).
 
     Returns
     -------
@@ -1321,6 +1460,10 @@ def simulate_stopping_trials(
         theta = theta * np.exp(np.where(lpost, slope_post * (j - cp[:, None]), 0.0))
     if slope_pre:
         theta = theta * np.exp(slope_pre * _pre_cp_offsets(j[0], cp, pre_slope_anchor))
+    if extra_late_slope:
+        if knee_shape is None:
+            raise ValueError("extra_late_slope needs knee_shape.")
+        theta = theta * np.exp(extra_late_slope * np.maximum(j - knee_shape[1], 0.0))
     mult = _gamma_ppf(rng.random(n), bound_cv)
     hit_bound = np.abs(perceived) >= theta * mult[:, None]
     gr = np.where(lpost, post(guess_rate_post, guess_rate), guess_rate)
@@ -1637,7 +1780,7 @@ def simulate_stopping_data_table(
             for name in POST_PARAMS:
                 if f"{name}_post" in f and np.isfinite(f[f"{name}_post"]):
                     post[f"{name}_post"] = f[f"{name}_post"]
-            for name in ("slope_post", "slope_pre"):
+            for name in _POST_ONLY:
                 if name in f and np.isfinite(f[name]):
                     post[name] = f[name]
         sim = simulate_stopping_trials(
