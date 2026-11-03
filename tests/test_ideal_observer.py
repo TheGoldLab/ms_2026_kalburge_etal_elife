@@ -10,15 +10,19 @@ import numpy as np
 
 from pigeon.ideal_observer import (
     MAX_STEPS,
+    MXSC_STEP_STD,
     RC_ERROR_COST,
     RC_START_COST,
     evaluate_bound,
     evaluate_rc_bound,
+    evaluate_schedule_bound,
     get_best_flat_bound,
     get_fixed_time_accuracy,
     get_optimal_bounds,
     get_optimal_bounds_mixture,
+    get_optimal_bounds_schedule,
     get_rc_policy_outcomes,
+    get_switch_step_means,
 )
 
 LOW, HIGH = (1, 1), (3, 3)
@@ -181,3 +185,50 @@ def test_fixed_time_accuracy():
     acc = get_fixed_time_accuracy(np.array([0.05, 0.15, 0.01, 0.03]), np.array([0.15, 0.15, 0.05, 0.05]), 5)
     assert np.allclose(np.round(100 * acc), [77, 99, 67, 91])
     assert get_fixed_time_accuracy(0.0, 0.15, 5) == 0.5
+
+
+def test_switch_step_means_follow_the_task_indexing():
+    sm = get_switch_step_means(0.01, 0.03, switch_step=3, max_steps=5)
+    np.testing.assert_allclose(sm, [0.01, 0.01, 0.03, 0.03, 0.03])  # steps 3.. (position 3 on) are post-switch
+    np.testing.assert_allclose(get_switch_step_means(0.01, 0.03, None, 4), 0.01)
+
+
+def test_constant_schedule_matches_the_position_solver():
+    mu = 0.01
+    rho, bound = get_optimal_bounds_schedule(np.full(MAX_STEPS, mu), loss=1, error_cost=0)
+    rho_x, bound_x = get_optimal_bounds((1, 1), step_mean=mu, step_std=MXSC_STEP_STD, error_cost=0)
+    np.testing.assert_allclose(rho, rho_x, rtol=1e-3)
+    np.testing.assert_allclose(MXSC_STEP_STD**2 * bound / (2 * mu), bound_x, atol=0.003)
+
+
+def test_schedule_evaluation_reproduces_the_optimum_and_the_position_evaluator():
+    sm = get_switch_step_means(0.01, 0.03, switch_step=12)
+    rho, bound = get_optimal_bounds_schedule(sm)
+    np.testing.assert_allclose(evaluate_schedule_bound(bound, sm, scale="log_odds")["reward_rate"], rho, rtol=1e-4)
+    flat = evaluate_schedule_bound(0.1, np.full(MAX_STEPS, 0.01))["reward_rate"]
+    np.testing.assert_allclose(flat, evaluate_rc_bound(0.1, (1, 1), error_cost=0), rtol=1e-3)
+
+
+def test_snr_switch_position_bound_matches_simulation():
+    sm = get_switch_step_means(0.01, 0.03, switch_step=8)
+    bound = np.linspace(0.15, 0.05, MAX_STEPS)
+    rng = np.random.default_rng(0)
+    x = np.cumsum(rng.normal(sm, MXSC_STEP_STD, (200_000, MAX_STEPS)), axis=1)
+    x = np.hstack([np.zeros((x.shape[0], 1)), x[:, :-1]])  # shown positions 0..max_steps-1
+    l_cross = np.abs(x) >= bound
+    l_resp = l_cross.any(1)
+    t = np.where(l_resp, l_cross.argmax(1), MAX_STEPS)
+    coins = np.where(l_resp, np.sign(x[np.arange(x.shape[0]), np.minimum(t, MAX_STEPS - 1)]), 0)
+    rate = coins.sum() / (t + 1).sum()  # one start step per trial, no error charge (MXSC)
+    np.testing.assert_allclose(evaluate_schedule_bound(bound, sm)["reward_rate"], rate, rtol=0.03)
+
+
+def test_snr_switch_optimum_waits_for_better_evidence_and_rushes_worse():
+    _, b_lh = get_optimal_bounds_schedule(get_switch_step_means(0.01, 0.03, switch_step=12))
+    assert np.all(np.diff(b_lh[:12]) >= 0) and b_lh[11] > 3 * b_lh[0]  # rises toward the switch
+    np.testing.assert_allclose(b_lh[12:30], b_lh[12])  # flat after it
+    sm_hl = get_switch_step_means(0.03, 0.01, switch_step=7)
+    rho_hl, b_hl = get_optimal_bounds_schedule(sm_hl)
+    assert b_hl[6] == 0 and b_hl[0] > 0  # guess at the last position before the evidence worsens
+    for b in (0.02, 0.025, 0.03):
+        assert evaluate_schedule_bound(b, sm_hl)["reward_rate"] <= rho_hl

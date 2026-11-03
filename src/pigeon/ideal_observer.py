@@ -59,6 +59,16 @@ at ``max_steps`` ends with a forced response (the likelier side). ``evaluate_bou
 gives the reward rate of any given bound sequence with the same machinery, so the
 optimal policy can be compared exactly with, e.g., the best flat bound
 (``get_best_flat_bound``).
+
+Known step-mean schedules (``get_optimal_bounds_schedule``)
+-----------------------------------------------------------
+For MXSC's SNR switches (Figure 6) the step mean changes at a known step (the countdown bar
+shows it) while the direction stays, so the log posterior odds L_t = sum_k 2 mu_k s_k / sigma^2
+weights each step by its own mean and the position is no longer sufficient. The program runs
+on L instead (rules as in get_optimal_bounds; MXSC's are +1 / -1 coin, 1 start step, no error
+step charge), giving a bound on |L|, i.e. on posterior accuracy. ``evaluate_schedule_bound``
+gives the reward rate of a bound on position (what the stopping model fits) or on L under
+the same schedule.
 """
 
 from __future__ import annotations
@@ -513,3 +523,229 @@ def get_best_flat_bound(
             f1 = rate(x1)
     best = max([(rates[i], grid[i]), (f1, x1), (f2, x2)])
     return float(best[1]), float(best[0])
+
+
+# Known step-mean schedules (MXSC's SNR switches): the mean changes at a fixed step, direction kept.
+MXSC_STEP_MEANS = (0.01, 0.03)  # low, high SNR (task/MXSC/Resources/PigeonTaskConditions.xlsx)
+MXSC_STEP_STD = 0.05
+MXSC_START_COST = 1  # steps charged to start each trial; no coin or step charge for starting otherwise
+MXSC_ERROR_COST = 0  # MXSC charges an error 1 coin, no steps
+LOG_ODDS_HALF_WIDTH, DLOG_ODDS = 8.0, 0.01
+
+
+def get_switch_step_means(step_mean_pre, step_mean_post, switch_step, max_steps=MAX_STEPS):
+    """
+    Step-mean schedule of an SNR-switch trial, as in the MXSC task.
+
+    The task draws step k (the step that produces shown position k, k = 1..max_steps) with the
+    post-switch mean once k >= ``switch_step`` (the stopping model's ``change_point``), keeping
+    the trial's direction.
+
+    Parameters
+    ----------
+    step_mean_pre, step_mean_post : float
+        |Step mean| before and from the switch on.
+    switch_step : int or None
+        First step drawn with ``step_mean_post``; None = no switch.
+    max_steps : int
+        Trial length.
+
+    Returns
+    -------
+    (max_steps,) array
+        Mean of steps 1..max_steps (entry t is the step from shown position t to t + 1).
+    """
+    k = np.arange(1, max_steps + 1)
+    if switch_step is None:
+        return np.full(max_steps, float(step_mean_pre))
+    return np.where(k >= switch_step, float(step_mean_post), float(step_mean_pre))
+
+
+def _log_odds_grid(half_width, dl):
+    n_half = round(half_width / dl)
+    return dl * np.arange(-n_half, n_half + 1)  # L = 0 exactly on the grid
+
+
+def _increment_moments(step_mean, step_std, scale):
+    """Mean and SD of one step of the tracked variable (toward the correct side): position or log odds."""
+    if scale == "position":
+        return step_mean, step_std
+    return 2 * step_mean**2 / step_std**2, 2 * step_mean / step_std
+
+
+def _schedule_kernel(z, drift, sd, p_right=None):
+    """Row-stochastic P(z' | z) on the grid: drift toward the right (or mixed by ``p_right``); sd 0 = stay."""
+    if sd == 0:
+        return np.eye(z.size)
+    off = z[None, :] - z[:, None]
+    if p_right is None:
+        k = scipy.stats.norm.pdf(off, drift, sd)
+    else:
+        k = p_right[:, None] * scipy.stats.norm.pdf(off, drift, sd) + (1 - p_right)[:, None] * scipy.stats.norm.pdf(
+            off, -drift, sd
+        )
+    return k / k.sum(1, keepdims=True)  # renormalized: mass beyond the grid edge
+
+
+def get_optimal_bounds_schedule(
+    step_means,
+    step_std: float = MXSC_STEP_STD,
+    gain: float = 1.0,
+    loss: float = 1.0,
+    start_cost: float = MXSC_START_COST,
+    error_cost: float = MXSC_ERROR_COST,
+    n_bisect: int = 60,
+    log_odds_half_width: float = LOG_ODDS_HALF_WIDTH,
+    dlog_odds: float = DLOG_ODDS,
+) -> tuple[float, np.ndarray]:
+    """
+    Reward-rate-optimal bound, in log posterior odds, for a known schedule of step means.
+
+    The observer sees Petey's exact position, knows the step SD and the mean of every step
+    (e.g. an SNR switch at a known step: ``get_switch_step_means``) but not the direction,
+    which is the same for the whole trial. With step k drawn from N(+/- mu_k, sigma), the log
+    odds that the correct side is right after t steps is
+
+        L_t = sum_k 2 mu_k s_k / sigma^2,
+
+    a mu-weighted sum, so once the mean changes the position x_t = sum_k s_k is no longer
+    sufficient but L_t is. Each step adds N(+/- 2 mu_k^2 / sigma^2, 2 mu_k / sigma) to L, with
+    P(right | L) = 1 / (1 + exp(-L)), so the dynamic program of get_optimal_bounds runs on L
+    instead of x (same rules: respond at shown position t = 0..max_steps-1 or wait; timeout at
+    max_steps with no coins; one step per wait, ``start_cost`` per trial, ``error_cost`` more
+    after an error; rho by bisection). A constant schedule reproduces get_optimal_bounds, whose
+    bound is x* = sigma^2 L* / (2 mu).
+
+    Parameters
+    ----------
+    step_means : (max_steps,) array-like
+        |Mean| of steps 1..max_steps (entry t moves the shown position from t to t + 1); 0 allowed.
+    step_std : float
+        Step SD, screen units.
+    gain, loss : float
+        Coins gained for a correct response and lost for an error.
+    start_cost, error_cost : float
+        Steps charged to start each trial (add the mean non-decision time to model it as a
+        per-trial delay) and, additionally, after each error.
+    n_bisect : int
+        Bisection iterations on the reward rate.
+    log_odds_half_width, dlog_odds : float
+        Log-odds grid.
+
+    Returns
+    -------
+    rho : float
+        Optimal reward rate, coins per step.
+    bound : (max_steps,) array
+        Optimal bound on |L| at shown positions 0..max_steps-1 (NaN = wait at every L). The
+        posterior accuracy at the bound is 1 / (1 + exp(-bound)); before any change of the step
+        mean it equals the position bound sigma^2 bound / (2 mu).
+    """
+    step_means = np.asarray(step_means, float)
+    log_odds = _log_odds_grid(log_odds_half_width, dlog_odds)
+    p_right = 1 / (1 + np.exp(-log_odds))
+    kernels = {
+        m: _schedule_kernel(log_odds, *_increment_moments(m, step_std, "log_odds"), p_right=p_right)
+        for m in np.unique(step_means)
+    }
+    p_correct = np.maximum(p_right, 1 - p_right)
+    n_mid = log_odds.size // 2
+
+    def values(rho):
+        v = np.zeros(log_odds.size)  # timeout: no coins
+        stop = np.zeros((step_means.size, log_odds.size), bool)
+        respond = gain * p_correct - (loss + rho * error_cost) * (1 - p_correct)
+        for tt in range(step_means.size - 1, -1, -1):
+            wait = -rho + kernels[step_means[tt]] @ v
+            stop[tt] = respond >= wait
+            v = np.where(stop[tt], respond, wait)
+        return v[n_mid], stop
+
+    lo, hi = 0.0, float(gain)
+    for _ in range(n_bisect):
+        rho = (lo + hi) / 2
+        v0, _ = values(rho)
+        lo, hi = (rho, hi) if v0 - rho * start_cost > 0 else (lo, rho)
+    _, stop = values(rho)
+    right = log_odds >= 0
+    bound = np.array([log_odds[right][s[right]].min() if s[right].any() else np.nan for s in stop])
+    return rho, bound
+
+
+def evaluate_schedule_bound(
+    bound,
+    step_means,
+    scale: str = "position",
+    step_std: float = MXSC_STEP_STD,
+    gain: float = 1.0,
+    loss: float = 1.0,
+    start_cost: float = MXSC_START_COST,
+    error_cost: float = MXSC_ERROR_COST,
+    half_width: float | None = None,
+    dz: float | None = None,
+) -> dict:
+    """
+    Outcomes and reward rate of a bound policy for a known schedule of step means.
+
+    Propagates the density of the tracked variable (drifting toward the correct side) through
+    the policy "respond at shown position t once |z_t| >= bound[t]", z = position or log odds
+    (see get_optimal_bounds_schedule); timeout at max_steps with no coins. The reward rate is
+    the renewal ratio coins per trial / steps per trial. A position bound is what the stopping
+    model fits; a log-odds bound is what the ideal observer uses, so its rate here reproduces
+    get_optimal_bounds_schedule's rho.
+
+    Parameters
+    ----------
+    bound : float or (max_steps,) array
+        Bound on |z| at shown positions 0..max_steps-1 (scalar = flat; NaN = never respond at t).
+    step_means : (max_steps,) array-like
+        As in get_optimal_bounds_schedule.
+    scale : {'position', 'log_odds'}
+        What the bound applies to.
+    step_std, gain, loss, start_cost, error_cost
+        As in get_optimal_bounds_schedule.
+    half_width, dz : float or None
+        Grid of z; None = (1.2, 0.001) for position, (LOG_ODDS_HALF_WIDTH, DLOG_ODDS) for log odds.
+
+    Returns
+    -------
+    dict with ``reward_rate`` (coins per step), ``p_correct``, ``p_error``, ``p_timeout`` (per
+    trial), ``accuracy`` (correct among responses), ``steps_waited`` (mean), ``steps_per_trial``
+    (waited + start + error charge) and ``p_respond_by_step`` ((max_steps,) cumulative).
+    """
+    if scale not in ("position", "log_odds"):
+        raise ValueError("scale must be 'position' or 'log_odds'.")
+    step_means = np.asarray(step_means, float)
+    max_steps = step_means.size
+    if half_width is None:
+        half_width = X_HALF_WIDTH if scale == "position" else LOG_ODDS_HALF_WIDTH
+    if dz is None:
+        dz = 2 * X_HALF_WIDTH / (X_POINTS - 1) if scale == "position" else DLOG_ODDS
+    z = _log_odds_grid(half_width, dz)
+    kernels = {m: _schedule_kernel(z, *_increment_moments(m, step_std, scale)) for m in np.unique(step_means)}
+    stop = _bound_to_stop(z, np.broadcast_to(np.asarray(bound, float), (max_steps,)))
+    p = np.zeros(z.size)
+    p[z.size // 2] = 1.0
+    p_correct = p_error = steps = 0.0
+    p_stop = np.zeros(max_steps)
+    for tt in range(max_steps):
+        m = p * stop[tt]
+        tie = 0.5 * m[z == 0].sum()  # a response at the midpoint is a coin flip
+        p_correct += m[z > 0].sum() + tie
+        p_error += m[z < 0].sum() + tie
+        p_stop[tt] = m.sum()
+        steps += tt * p_stop[tt]
+        p = (p - m) @ kernels[step_means[tt]]
+    p_timeout = p.sum()
+    steps += max_steps * p_timeout
+    steps_per_trial = steps + start_cost + error_cost * p_error
+    return {
+        "reward_rate": (gain * p_correct - loss * p_error) / steps_per_trial,
+        "p_correct": p_correct,
+        "p_error": p_error,
+        "p_timeout": p_timeout,
+        "accuracy": p_correct / max(p_correct + p_error, 1e-300),
+        "steps_waited": steps,
+        "steps_per_trial": steps_per_trial,
+        "p_respond_by_step": np.cumsum(p_stop),
+    }
