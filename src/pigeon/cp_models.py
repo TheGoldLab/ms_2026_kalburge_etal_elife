@@ -1,0 +1,269 @@
+"""
+Load and summarize the change-point model set (Figures 6 and 7) and its ideal-observer reference.
+
+The model set is fit by scripts/run_stopping_fits_cp_models.py, one file per model,
+data/processed/stopping_fits_<cp|rc>_models_<name>.pkl (``cp`` = MXSC, SNR change; ``rc`` =
+RC, reward change), each one row per subject x block (B1, B2 fixed; B3, B4 change), with the
+per-subject ``nll`` and ``n_params`` repeated on every row. In every model each change block
+shares its matched fixed block's elapsed-time bound shape (B3 with B1, B4 with B2), so a level
+ratio between them, or between a change block's post- and pre-change levels, is a ratio of
+bounds at any one step. The models differ only around the change point:
+
+    none           one level per change block
+    step_lag<D>    the level steps to ``bound_scale_post`` at decision step cp + D,
+                   D = -2..+2 (each its own fit; the best D per subject = when the bound changes)
+    ramp           step at the best D, plus a ramp over the last ``RAMP_STEPS`` steps before
+                   it: log bound + slope_pre * (1, ..., L), so the bound just before the step is
+                   bound_scale * exp(L * slope_pre)
+    collapse       step at the best D, plus the change block's own ``extra_late_slope`` (per
+                   step after the knee, on every trial)
+
+Per subject, get_cp_model_comparison collects each model's NLL (``step`` = the step_lag fit at
+the best lag; picking the best of five lags makes the step model look slightly better than one
+fixed lag would, so the ramp and collapse comparisons, which are made at that same lag, are
+fair to each other but the none-vs-step gain is optimistic), get_pooled_ll_gain sums an LL gain
+over subjects with a subject bootstrap, and get_cp_block_params gives the parameters of
+interest per change block. summarize_cp_ideal_observer puts the ideal observer's best bound of
+the same form (scripts/run_cp_ideal_observer.py) into the same units.
+"""
+
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from pigeon.path_defaults import DATA_DIR
+
+FILE_PREFIX = {"MXSC": "cp", "RC": "rc"}
+LAGS = (-2, -1, 0, 1, 2)
+RAMP_STEPS = 5
+CHANGE_BLOCKS = {"B3": "B1", "B4": "B2"}  # change block: its matched fixed block
+CONDITIONS = {"B3": "LowHigh", "B4": "HighLow"}  # change block: condition name (MXSC SNR; RC reward)
+MODEL_NAMES = ("none", *(f"step_lag{lag}" for lag in LAGS), "ramp", "collapse")
+
+
+def get_cp_model_file(task: str, name: str, processed_dir: Path = DATA_DIR) -> Path:
+    """
+    Path of one model-set fit file.
+
+    Parameters
+    ----------
+    task : {'MXSC', 'RC'}
+    name : str
+        Model name (MODEL_NAMES, or ``ramp<L>`` for a non-default ramp length).
+    processed_dir : Path
+
+    Returns
+    -------
+    Path
+        ``processed_dir / stopping_fits_<cp|rc>_models_<name>.pkl``.
+    """
+    return Path(processed_dir) / f"stopping_fits_{FILE_PREFIX[task]}_models_{name}.pkl"
+
+
+def load_cp_model_fits(task: str, names=MODEL_NAMES, processed_dir: Path = DATA_DIR) -> dict:
+    """
+    Load the model-set fits that exist.
+
+    Parameters
+    ----------
+    task : {'MXSC', 'RC'}
+    names : sequence of str
+        Models to look for.
+    processed_dir : Path
+
+    Returns
+    -------
+    dict
+        {name: fit table} for each model whose file exists (missing models are left out, so a
+        run still in progress can be summarized).
+    """
+    files = {name: get_cp_model_file(task, name, processed_dir) for name in names}
+    return {name: pd.read_pickle(f) for name, f in files.items() if f.exists()}
+
+
+def get_cp_model_comparison(model_fits: dict) -> pd.DataFrame:
+    """
+    Per-subject NLL of each model, with the step model at each subject's best lag.
+
+    Parameters
+    ----------
+    model_fits : dict
+        {name: fit table} as from load_cp_model_fits; ``step_lag<D>`` entries are combined
+        into ``step``.
+
+    Returns
+    -------
+    pd.DataFrame, indexed by subject_index
+        ``nll_<model>`` and ``n_params_<model>`` for none / step / ramp / collapse (those
+        present), ``best_lag`` (lowest step NLL; ties go to the smaller |lag|, then the
+        earlier lag) and ``converged`` (every present fit converged).
+    """
+    step = [f for name, f in model_fits.items() if name.startswith("step_lag")]
+    tables = {name: f for name, f in model_fits.items() if not name.startswith("step_lag")}
+    out = {}
+    if step:
+        s = pd.concat(step, ignore_index=True).groupby(["subject_index", "lag"])[["nll", "n_params", "success"]].first()
+        nll = s["nll"].unstack()
+        # Order columns by |lag| so idxmin breaks ties toward the smallest shift.
+        nll = nll[sorted(nll.columns, key=lambda lag: (abs(lag), lag))]
+        out["best_lag"] = nll.idxmin(axis=1).astype(int)
+        best = pd.MultiIndex.from_arrays([out["best_lag"].index, out["best_lag"].to_numpy()])
+        out["nll_step"] = pd.Series(s["nll"].reindex(best).to_numpy(), index=nll.index)
+        out["n_params_step"] = pd.Series(s["n_params"].reindex(best).to_numpy(), index=nll.index)
+        out["converged_step"] = s["success"].groupby("subject_index").all()
+    for name in ("none", "ramp", "collapse"):
+        if name in tables:
+            g = tables[name].groupby("subject_index")[["nll", "n_params", "success"]].first()
+            out[f"nll_{name}"], out[f"n_params_{name}"], out[f"converged_{name}"] = (
+                g["nll"],
+                g["n_params"],
+                g["success"],
+            )
+    table = pd.DataFrame(out)
+    conv = [c for c in table.columns if c.startswith("converged_")]
+    table["converged"] = table[conv].astype(bool).all(axis=1)
+    return table.drop(columns=conv)
+
+
+def get_pooled_ll_gain(comparison: pd.DataFrame, model: str, reference: str, n_boot: int = 10000, rng=None) -> dict:
+    """
+    Log-likelihood gain of one model over another, summed over subjects, with a subject bootstrap.
+
+    Parameters
+    ----------
+    comparison : pd.DataFrame
+        From get_cp_model_comparison.
+    model, reference : str
+        Model names (``none``, ``step``, ``ramp``, ``collapse``); gain = NLL(reference) - NLL(model).
+    n_boot : int
+        Bootstrap resamples of subjects.
+    rng : np.random.Generator or None
+        Default np.random.default_rng().
+
+    Returns
+    -------
+    dict
+        ``gain`` (summed LL gain), ``ci`` (2.5th and 97.5th bootstrap percentiles), ``n``,
+        ``n_better`` (subjects with gain > 0), ``extra_params`` (per subject),
+        ``aic_gain`` (gain - extra parameters, summed: > 0 favors ``model`` by AIC) and
+        ``per_subject`` (the gains).
+    """
+    if rng is None:
+        rng = np.random.default_rng()
+    d = (comparison[f"nll_{reference}"] - comparison[f"nll_{model}"]).dropna()
+    extra = (comparison[f"n_params_{model}"] - comparison[f"n_params_{reference}"]).loc[d.index]
+    v = d.to_numpy()
+    boot = v[rng.integers(0, len(v), (n_boot, len(v)))].sum(axis=1)
+    return {
+        "gain": float(v.sum()),
+        "ci": tuple(np.percentile(boot, [2.5, 97.5])),
+        "n": len(v),
+        "n_better": int((v > 0).sum()),
+        "extra_params": float(extra.median()),
+        "aic_gain": float((v - extra.to_numpy()).sum()),
+        "per_subject": d,
+    }
+
+
+def get_cp_block_params(fits: pd.DataFrame, ramp_steps: int = RAMP_STEPS) -> pd.DataFrame:
+    """
+    Parameters of interest per subject and change block, from one model's fit table.
+
+    Parameters
+    ----------
+    fits : pd.DataFrame
+        One model's fit table (step_lag, ramp or collapse; ``none`` gives only the level).
+    ramp_steps : int
+        Ramp length of a ramp fit (the bound just before the step is
+        bound_scale * exp(ramp_steps * slope_pre)).
+
+    Returns
+    -------
+    pd.DataFrame, one row per subject x change block
+        ``subject_index``, ``group`` (B3, B4), ``condition``, ``lag``; ``level_ratio`` =
+        change-block pre-change level / matched fixed-block level; ``pre_at_step`` (bound just
+        before the step, relative to bound_scale: exp(ramp_steps * slope_pre), 1 without a
+        ramp); ``step_ratio`` = post level / bound just before the step; ``post_ratio`` = post
+        level / fixed-block level; ``slope_pre`` and ``extra_late_slope`` (NaN if not in the
+        model); ``bound_scale``, ``bound_scale_post``, ``bound_scale_fixed``.
+    """
+    w = fits.set_index(["subject_index", "group"])
+    rows = []
+    for cb, fb in CHANGE_BLOCKS.items():
+        c = w.xs(cb, level="group")
+        f = w.xs(fb, level="group")
+        slope = c["slope_pre"] if "slope_pre" in c else pd.Series(np.nan, index=c.index)
+        pre = np.exp(ramp_steps * slope.fillna(0.0))
+        post = c["bound_scale_post"] if "bound_scale_post" in c else pd.Series(np.nan, index=c.index)
+        rows.append(
+            pd.DataFrame(
+                {
+                    "group": cb,
+                    "condition": CONDITIONS[cb],
+                    "lag": c.get("lag", 0),
+                    "level_ratio": c["bound_scale"] / f["bound_scale"].reindex(c.index),
+                    "pre_at_step": pre,
+                    "step_ratio": post / (c["bound_scale"] * pre),
+                    "post_ratio": post / f["bound_scale"].reindex(c.index),
+                    "slope_pre": slope,
+                    "extra_late_slope": c.get("extra_late_slope", np.nan),
+                    "bound_scale": c["bound_scale"],
+                    "bound_scale_post": post,
+                    "bound_scale_fixed": f["bound_scale"].reindex(c.index),
+                },
+                index=c.index,
+            )
+        )
+    return pd.concat(rows).reset_index()
+
+
+def summarize_cp_ideal_observer(ideal: pd.DataFrame, ramp_steps: int = RAMP_STEPS) -> pd.DataFrame:
+    """
+    The ideal observer's best stopping-model-form bound per subject and change block.
+
+    Parameters
+    ----------
+    ideal : pd.DataFrame
+        data/processed/cp_ideal_observer.pkl (scripts/run_cp_ideal_observer.py): one row per
+        subject x condition x lag.
+    ramp_steps : int
+        Ramp length used there.
+
+    Returns
+    -------
+    pd.DataFrame, one row per subject x condition (at the best lag)
+        ``subject_index``, ``condition``, ``group`` (B3, B4), ``switch_step``, ``lag``,
+        ``level``, ``slope``, ``level_post``; ``pre_at_step`` (level * exp(ramp_steps * slope),
+        the bound just before the step, position units); ``step_ratio`` = level_post /
+        pre_at_step; ``post_vs_flat`` = level_post / best flat bound; ``gain_optimal``,
+        ``gain_form`` (reward-rate gain over the best flat bound, fraction) and
+        ``form_share`` (gain_form / gain_optimal).
+    """
+    b = ideal[ideal["is_best_lag"]].copy()
+    group = {v: k for k, v in CONDITIONS.items()}
+    b["group"] = b["condition"].map(group)
+    b["pre_at_step"] = b["level"] * np.exp(ramp_steps * b["slope"])
+    b["step_ratio"] = b["level_post"] / b["pre_at_step"]
+    b["post_vs_flat"] = b["level_post"] / b["flat_bound"]
+    b["gain_optimal"] = b["rho_optimal"] / b["rho_flat"] - 1
+    b["gain_form"] = b["rho"] / b["rho_flat"] - 1
+    b["form_share"] = b["gain_form"] / b["gain_optimal"]
+    cols = [
+        "subject_index",
+        "condition",
+        "group",
+        "switch_step",
+        "lag",
+        "level",
+        "slope",
+        "level_post",
+        "pre_at_step",
+        "step_ratio",
+        "post_vs_flat",
+        "flat_bound",
+        "gain_optimal",
+        "gain_form",
+        "form_share",
+    ]
+    return b[cols].reset_index(drop=True)

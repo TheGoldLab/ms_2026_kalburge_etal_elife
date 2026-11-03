@@ -1,0 +1,109 @@
+import numpy as np
+import pandas as pd
+import pytest
+
+from pigeon.cp_models import (
+    get_cp_block_params,
+    get_cp_model_comparison,
+    get_cp_model_file,
+    get_pooled_ll_gain,
+    load_cp_model_fits,
+    summarize_cp_ideal_observer,
+)
+
+
+def _fit(nll, n_params, lag=0, **cols):
+    """Fit table for subjects 1, 2 (nll[i] per subject), blocks B1-B4."""
+    rows = []
+    for si, subj in enumerate((1, 2)):
+        for g, scale in zip(("B1", "B2", "B3", "B4"), (0.2, 0.1, 0.3, 0.05)):
+            row = {
+                "subject_index": subj,
+                "group": g,
+                "bound_scale": scale,
+                "nll": nll[si],
+                "n_params": n_params,
+                "success": True,
+                "lag": lag,
+            }
+            for name, v in cols.items():
+                row[name] = v if g in ("B3", "B4") else np.nan
+            rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def test_comparison_picks_best_lag_and_its_nll():
+    fits = {
+        "none": _fit([100.0, 200.0], 20),
+        "step_lag-1": _fit([90.0, 199.0], 22, lag=-1),
+        "step_lag0": _fit([95.0, 199.0], 22, lag=0),  # ties subject 2 with lag -1: smaller |lag| wins
+        "step_lag1": _fit([96.0, 201.0], 22, lag=1),
+        "ramp": _fit([89.0, 198.0], 24),
+    }
+    c = get_cp_model_comparison(fits)
+    assert c.loc[1, "best_lag"] == -1 and c.loc[2, "best_lag"] == 0
+    assert c.loc[1, "nll_step"] == 90.0 and c.loc[2, "nll_step"] == 199.0
+    assert c["n_params_ramp"].eq(24).all() and c["converged"].all()
+    assert "nll_collapse" not in c
+
+
+def test_pooled_gain_sum_ci_and_aic():
+    c = pd.DataFrame(
+        {"nll_none": [100.0, 200.0, 50.0], "nll_step": [90.0, 199.0, 51.0], "n_params_none": 20, "n_params_step": 22},
+        index=[1, 2, 3],
+    )
+    r = get_pooled_ll_gain(c, "step", "none", n_boot=2000, rng=np.random.default_rng(0))
+    assert r["gain"] == pytest.approx(10.0)
+    assert r["n_better"] == 2 and r["extra_params"] == 2
+    assert r["aic_gain"] == pytest.approx(10.0 - 6)
+    assert r["ci"][0] <= 10.0 <= r["ci"][1]
+
+
+def test_block_params_ramp_step_ratio():
+    fits = _fit([1.0, 1.0], 24, lag=-2, bound_scale_post=0.15, slope_pre=0.1)
+    p = get_cp_block_params(fits, ramp_steps=5).set_index(["subject_index", "group"])
+    b3 = p.loc[(1, "B3")]
+    assert b3["level_ratio"] == pytest.approx(0.3 / 0.2)
+    assert b3["pre_at_step"] == pytest.approx(np.exp(0.5))
+    assert b3["step_ratio"] == pytest.approx(0.15 / (0.3 * np.exp(0.5)))
+    assert b3["post_ratio"] == pytest.approx(0.15 / 0.2)
+    assert b3["condition"] == "LowHigh" and b3["lag"] == -2
+    assert np.isnan(b3["extra_late_slope"])
+
+
+def test_block_params_none_model_has_only_levels():
+    p = get_cp_block_params(_fit([1.0, 1.0], 20))
+    assert len(p) == 4
+    assert p["step_ratio"].isna().all()
+    assert (p["pre_at_step"] == 1).all()
+
+
+def test_ideal_summary_best_lag_only():
+    rows = [
+        {
+            "subject_index": 1,
+            "condition": "LowHigh",
+            "switch_step": 10,
+            "lag": lag,
+            "level": 0.08,
+            "slope": 0.2,
+            "level_post": 0.13,
+            "flat_bound": 0.1,
+            "rho": rho,
+            "rho_flat": 0.05,
+            "rho_optimal": 0.06,
+            "is_best_lag": lag == -2,
+        }
+        for lag, rho in ((-2, 0.052), (0, 0.051))
+    ]
+    s = summarize_cp_ideal_observer(pd.DataFrame(rows), ramp_steps=5)
+    assert len(s) == 1 and s.loc[0, "lag"] == -2 and s.loc[0, "group"] == "B3"
+    assert s.loc[0, "step_ratio"] == pytest.approx(0.13 / (0.08 * np.e))
+    assert s.loc[0, "gain_optimal"] == pytest.approx(0.2)
+    assert s.loc[0, "form_share"] == pytest.approx(0.04 / 0.2)
+
+
+def test_load_skips_missing(tmp_path):
+    _fit([1.0, 1.0], 20).to_pickle(get_cp_model_file("RC", "none", tmp_path))
+    fits = load_cp_model_fits("RC", processed_dir=tmp_path)
+    assert list(fits) == ["none"]
