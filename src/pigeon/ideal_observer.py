@@ -793,6 +793,49 @@ def get_switch_form_bound(level, slope, level_post, step_at, ramp_steps=5, max_s
     return np.where(j < step_at, level * np.exp(slope * off), level_post)
 
 
+def get_best_flat_schedule_bound(
+    step_means,
+    step_std: float = MXSC_STEP_STD,
+    gain: float = 1.0,
+    loss: float = 1.0,
+    start_cost: float = MXSC_START_COST,
+    error_cost: float = MXSC_ERROR_COST,
+    level_min: float = 1e-3,
+) -> tuple[float, float]:
+    """
+    Best flat position bound for a known step-mean schedule, and its reward rate.
+
+    Bounded scalar search on the log bound, in [``level_min``, 1.2], with
+    evaluate_schedule_bound (the grid and rules of get_optimal_bounds_schedule). A constant
+    schedule gives the fixed-block reference for a switch block.
+
+    Parameters
+    ----------
+    step_means : (max_steps,) array-like
+        Step-mean schedule (get_switch_step_means; a constant array for no switch).
+    step_std, gain, loss, start_cost, error_cost : float
+        As in get_optimal_bounds_schedule.
+    level_min : float
+        Smallest bound searched.
+
+    Returns
+    -------
+    bound : float
+        Best flat bound (|position|).
+    rho : float
+        Its reward rate, coins per step.
+    """
+    kw = {"step_std": step_std, "gain": gain, "loss": loss, "start_cost": start_cost, "error_cost": error_cost}
+    step_means = np.asarray(step_means, float)
+    res = scipy.optimize.minimize_scalar(
+        lambda lb: -evaluate_schedule_bound(np.exp(lb), step_means, **kw)["reward_rate"],
+        bounds=(np.log(level_min), np.log(1.2)),
+        method="bounded",
+        options={"xatol": 1e-4},
+    )
+    return float(np.exp(res.x)), -float(res.fun)
+
+
 def get_best_switch_bounds(
     step_means,
     switch_step: int,
@@ -847,13 +890,7 @@ def get_best_switch_bounds(
     def rate(bound):
         return evaluate_schedule_bound(bound, step_means, **kw)["reward_rate"]
 
-    res = scipy.optimize.minimize_scalar(
-        lambda lb: -rate(np.exp(lb)),
-        bounds=(np.log(level_min), np.log(1.2)),
-        method="bounded",
-        options={"xatol": 1e-4},
-    )
-    flat = float(np.exp(res.x))
+    flat, rho_flat = get_best_flat_schedule_bound(step_means, level_min=level_min, **kw)
     form = []
     for lag in lags:
         step_at = switch_step + lag
@@ -885,7 +922,7 @@ def get_best_switch_bounds(
         "rho_optimal": rho_opt,
         "bound_log_odds": bound_l,
         "bound_optimal_position": bound_x,
-        "rho_flat": -float(res.fun),
+        "rho_flat": rho_flat,
         "flat_bound": flat,
         "form": form,
         "best_lag": max(form, key=lambda f: f["rho"])["lag"],

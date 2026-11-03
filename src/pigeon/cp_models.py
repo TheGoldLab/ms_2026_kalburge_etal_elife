@@ -218,7 +218,9 @@ def get_cp_block_params(fits: pd.DataFrame, ramp_steps: int = RAMP_STEPS) -> pd.
     return pd.concat(rows).reset_index()
 
 
-def summarize_cp_ideal_observer(ideal: pd.DataFrame, ramp_steps: int = RAMP_STEPS) -> pd.DataFrame:
+def summarize_cp_ideal_observer(
+    ideal: pd.DataFrame, ramp_steps: int = RAMP_STEPS, with_fixed: bool = True, pre_step_means=None
+) -> pd.DataFrame:
     """
     The ideal observer's best stopping-model-form bound per subject and change block.
 
@@ -229,23 +231,34 @@ def summarize_cp_ideal_observer(ideal: pd.DataFrame, ramp_steps: int = RAMP_STEP
         subject x condition x lag.
     ramp_steps : int
         Ramp length used there.
+    with_fixed : bool
+        Also find the fixed-block reference: the best flat bound when the pre-switch step mean
+        holds for the whole trial (same subject's start cost; ~0.1 s per row).
+    pre_step_means : dict or None
+        {condition: pre-switch step mean}; default MXSC's (LowHigh 0.01, HighLow 0.03).
 
     Returns
     -------
     pd.DataFrame, one row per subject x condition (at the best lag)
         ``subject_index``, ``condition``, ``group`` (B3, B4), ``switch_step``, ``lag``,
-        ``level``, ``slope``, ``level_post``; ``pre_at_step`` (level * exp(ramp_steps * slope),
-        the bound just before the step, position units); ``step_ratio`` = level_post /
-        pre_at_step; ``post_vs_flat`` = level_post / best flat bound; ``gain_optimal``,
-        ``gain_form`` (reward-rate gain over the best flat bound, fraction) and
-        ``form_share`` (gain_form / gain_optimal).
+        ``level``, ``slope`` (= ``slope_pre``), ``level_post``; ``pre_at_step`` (level *
+        exp(ramp_steps * slope), the bound just before the step, position units);
+        ``step_ratio`` = level_post / pre_at_step; ``flat_bound`` (best flat bound for the
+        switch schedule); ``gain_optimal``, ``gain_form`` (reward-rate gain over that flat
+        bound, fraction) and ``form_share`` (gain_form / gain_optimal). With ``with_fixed``:
+        ``fixed_bound`` and, as in get_cp_block_params, ``level_ratio`` = level / fixed_bound
+        and ``post_ratio`` = level_post / fixed_bound.
     """
+    from pigeon.ideal_observer import MAX_STEPS, MXSC_STEP_MEANS, get_best_flat_schedule_bound
+
+    if pre_step_means is None:
+        pre_step_means = {"LowHigh": MXSC_STEP_MEANS[0], "HighLow": MXSC_STEP_MEANS[1]}
     b = ideal[ideal["is_best_lag"]].copy()
     group = {v: k for k, v in CONDITIONS.items()}
     b["group"] = b["condition"].map(group)
+    b["slope_pre"] = b["slope"]
     b["pre_at_step"] = b["level"] * np.exp(ramp_steps * b["slope"])
     b["step_ratio"] = b["level_post"] / b["pre_at_step"]
-    b["post_vs_flat"] = b["level_post"] / b["flat_bound"]
     b["gain_optimal"] = b["rho_optimal"] / b["rho_flat"] - 1
     b["gain_form"] = b["rho"] / b["rho_flat"] - 1
     b["form_share"] = b["gain_form"] / b["gain_optimal"]
@@ -257,13 +270,66 @@ def summarize_cp_ideal_observer(ideal: pd.DataFrame, ramp_steps: int = RAMP_STEP
         "lag",
         "level",
         "slope",
+        "slope_pre",
         "level_post",
         "pre_at_step",
         "step_ratio",
-        "post_vs_flat",
         "flat_bound",
         "gain_optimal",
         "gain_form",
         "form_share",
     ]
+    if with_fixed:
+        b["fixed_bound"] = [
+            get_best_flat_schedule_bound(np.full(MAX_STEPS, pre_step_means[c]), start_cost=sc)[0]
+            for c, sc in zip(b["condition"], b["start_cost"], strict=True)
+        ]
+        b["level_ratio"] = b["level"] / b["fixed_bound"]
+        b["post_ratio"] = b["level_post"] / b["fixed_bound"]
+        cols += ["fixed_bound", "level_ratio", "post_ratio"]
     return b[cols].reset_index(drop=True)
+
+
+def get_bound_ratio_course(params: pd.DataFrame, rel_steps, ramp_steps: int = RAMP_STEPS, knees=None) -> np.ndarray:
+    """
+    Change-block / fixed-block bound at each decision step relative to the switch.
+
+    The two blocks share the elapsed-time shape, so the ratio is the change block's own
+    adjustment: ``level_ratio`` times the ramp, exp(slope_pre * (1..ramp_steps)) over the last
+    ``ramp_steps`` steps before the bound step (switch + lag), then ``post_ratio`` from the bound
+    step on; with ``extra_late_slope`` (the collapse model) also exp(extra_late_slope *
+    max(step - knee, 0)) at every step.
+
+    Parameters
+    ----------
+    params : pd.DataFrame
+        One row per subject x change block with ``level_ratio``, ``post_ratio``, ``lag`` and
+        optionally ``slope_pre``, ``extra_late_slope`` (get_cp_block_params or
+        summarize_cp_ideal_observer), and ``switch_step`` (the change point) when steps before
+        step 1 must be masked or ``extra_late_slope`` is used.
+    rel_steps : array-like of int
+        Decision steps relative to the switch (0 = the switch step).
+    ramp_steps : int
+    knees : array-like or None
+        Per-row knee (decision steps), needed for ``extra_late_slope``.
+
+    Returns
+    -------
+    (len(params), len(rel_steps)) array
+        The ratio; NaN at absolute steps < 1 when ``switch_step`` is given.
+    """
+    r = np.asarray(rel_steps, float)[None, :]
+    lag = params["lag"].to_numpy(float)[:, None]
+    slope = params.get("slope_pre", pd.Series(0.0, index=params.index)).fillna(0.0).to_numpy()[:, None]
+    off = np.maximum(r - lag + ramp_steps + 1, 0.0) if ramp_steps > 0 else np.zeros_like(r)
+    pre = params["level_ratio"].to_numpy()[:, None] * np.exp(slope * off)
+    out = np.where(r < lag, pre, params["post_ratio"].to_numpy()[:, None])
+    if "switch_step" in params:
+        step = params["switch_step"].to_numpy(float)[:, None] + r
+        out = np.where(step >= 1, out, np.nan)
+        extra = params.get("extra_late_slope", pd.Series(0.0, index=params.index)).fillna(0.0).to_numpy()[:, None]
+        if np.any(extra != 0):
+            if knees is None:
+                raise ValueError("extra_late_slope needs knees.")
+            out = out * np.exp(extra * np.maximum(step - np.asarray(knees, float)[:, None], 0.0))
+    return out

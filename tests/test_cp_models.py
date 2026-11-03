@@ -3,6 +3,7 @@ import pandas as pd
 import pytest
 
 from pigeon.cp_models import (
+    get_bound_ratio_course,
     get_cp_block_params,
     get_cp_model_comparison,
     get_cp_model_file,
@@ -96,7 +97,7 @@ def test_ideal_summary_best_lag_only():
         }
         for lag, rho in ((-2, 0.052), (0, 0.051))
     ]
-    s = summarize_cp_ideal_observer(pd.DataFrame(rows), ramp_steps=5)
+    s = summarize_cp_ideal_observer(pd.DataFrame(rows), ramp_steps=5, with_fixed=False)
     assert len(s) == 1 and s.loc[0, "lag"] == -2 and s.loc[0, "group"] == "B3"
     assert s.loc[0, "step_ratio"] == pytest.approx(0.13 / (0.08 * np.e))
     assert s.loc[0, "gain_optimal"] == pytest.approx(0.2)
@@ -107,3 +108,27 @@ def test_load_skips_missing(tmp_path):
     _fit([1.0, 1.0], 20).to_pickle(get_cp_model_file("RC", "none", tmp_path))
     fits = load_cp_model_fits("RC", processed_dir=tmp_path)
     assert list(fits) == ["none"]
+
+
+def test_bound_ratio_course_ramp_step_and_mask():
+    params = pd.DataFrame(
+        {"level_ratio": [2.0], "post_ratio": [0.5], "lag": [-1], "slope_pre": [0.1], "switch_step": [3]}
+    )
+    rel = np.arange(-4, 3)  # absolute steps -1..5
+    v = get_bound_ratio_course(params, rel, ramp_steps=2)[0]
+    # bound step at rel -1; ramp offsets 1, 2 at rel -3, -2; absolute steps < 1 masked
+    assert np.isnan(v[0]) and np.isnan(v[1])
+    assert v[2] == pytest.approx(2.0 * np.exp(0.2))  # rel -2: offset 2
+    assert v[3:] == pytest.approx([0.5] * 4)
+    ramp = get_bound_ratio_course(params.drop(columns="switch_step"), [-4, -3], ramp_steps=2)[0]
+    assert ramp == pytest.approx([2.0, 2.0 * np.exp(0.1)])
+
+
+def test_bound_ratio_course_collapse_needs_knee():
+    params = pd.DataFrame(
+        {"level_ratio": [1.0], "post_ratio": [1.0], "lag": [0], "extra_late_slope": [-0.1], "switch_step": [5]}
+    )
+    with pytest.raises(ValueError):
+        get_bound_ratio_course(params, [0])
+    v = get_bound_ratio_course(params, [0, 1], knees=[4])[0]
+    assert v == pytest.approx(np.exp([-0.1, -0.2]))
