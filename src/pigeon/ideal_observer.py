@@ -73,7 +73,10 @@ the same schedule.
 
 from __future__ import annotations
 
+import functools
+
 import numpy as np
+import scipy.optimize
 import scipy.stats
 
 RC_STEP_MEAN = 0.01  # RC task: one difficulty for every block (MXSC's low SNR)
@@ -587,6 +590,12 @@ def _schedule_kernel(z, drift, sd, p_right=None):
     return k / k.sum(1, keepdims=True)  # renormalized: mass beyond the grid edge
 
 
+@functools.lru_cache(maxsize=4)
+def _drift_kernel(scale, step_mean, step_std, half_width, dz):
+    """Cached _schedule_kernel toward the right (the forward evaluator's only kernels)."""
+    return _schedule_kernel(_log_odds_grid(half_width, dz), *_increment_moments(step_mean, step_std, scale))
+
+
 def get_optimal_bounds_schedule(
     step_means,
     step_std: float = MXSC_STEP_STD,
@@ -722,8 +731,11 @@ def evaluate_schedule_bound(
     if dz is None:
         dz = 2 * X_HALF_WIDTH / (X_POINTS - 1) if scale == "position" else DLOG_ODDS
     z = _log_odds_grid(half_width, dz)
-    kernels = {m: _schedule_kernel(z, *_increment_moments(m, step_std, scale)) for m in np.unique(step_means)}
-    stop = _bound_to_stop(z, np.broadcast_to(np.asarray(bound, float), (max_steps,)))
+    kernels = {m: _drift_kernel(scale, float(m), step_std, half_width, dz) for m in np.unique(step_means)}
+    # Fraction of each grid cell that stops: 1 at |z| >= bound, 0 one cell inside, linear between, so the
+    # rate is continuous in an off-grid bound (an on-grid bound gives the hard rule of _bound_to_stop).
+    b = np.where(np.isnan(np.broadcast_to(np.asarray(bound, float), (max_steps,))), np.inf, bound)
+    stop = np.clip((np.abs(z)[None, :] - b[:, None]) / dz + 1, 0.0, 1.0)
     p = np.zeros(z.size)
     p[z.size // 2] = 1.0
     p_correct = p_error = steps = 0.0
@@ -748,4 +760,133 @@ def evaluate_schedule_bound(
         "steps_waited": steps,
         "steps_per_trial": steps_per_trial,
         "p_respond_by_step": np.cumsum(p_stop),
+    }
+
+
+def get_switch_form_bound(level, slope, level_post, step_at, ramp_steps=5, max_steps=MAX_STEPS):
+    """
+    Position bound in the stopping model's change-point form (no elapsed-time shape).
+
+    ``level`` up to a ramp over the last ``ramp_steps`` positions before ``step_at``, multiplied
+    there by exp(slope * 1), ..., exp(slope * ramp_steps) (the offsets of pigeon.stopping's
+    integer ``pre_slope_anchor``, cut short when ``step_at`` <= ``ramp_steps``), then
+    ``level_post`` from position ``step_at`` on.
+
+    Parameters
+    ----------
+    level, slope, level_post : float
+        Pre-switch level, ramp slope of the log bound per step, post-switch level.
+    step_at : int
+        First position with ``level_post`` (the switch step plus a lag).
+    ramp_steps : int
+        Ramp length; 0 = no ramp.
+    max_steps : int
+        Trial length.
+
+    Returns
+    -------
+    (max_steps,) array
+        Bound at shown positions 0..max_steps-1.
+    """
+    j = np.arange(max_steps)
+    off = np.maximum(j - step_at + ramp_steps + 1, 0) if ramp_steps > 0 else np.zeros(max_steps)
+    return np.where(j < step_at, level * np.exp(slope * off), level_post)
+
+
+def get_best_switch_bounds(
+    step_means,
+    switch_step: int,
+    lags=(-2, -1, 0, 1, 2),
+    ramp_steps: int = 5,
+    step_std: float = MXSC_STEP_STD,
+    gain: float = 1.0,
+    loss: float = 1.0,
+    start_cost: float = MXSC_START_COST,
+    error_cost: float = MXSC_ERROR_COST,
+    level_min: float = 1e-3,
+) -> dict:
+    """
+    Ideal observer around a known switch: optimal policy, best flat and best stopping-model-form bound.
+
+    For an observer that sees Petey's exact position, compares (1) the reward-rate-optimal policy
+    (get_optimal_bounds_schedule, a bound on log odds), (2) the best flat position bound and
+    (3) the best position bound of the change-point stopping model's form
+    (get_switch_form_bound: level, ramp over the last ``ramp_steps`` steps, post level), with the
+    step at ``switch_step`` + lag for each lag; level, slope and post level by Nelder-Mead on
+    log levels from the best flat bound.
+
+    Parameters
+    ----------
+    step_means : (max_steps,) array-like
+        Step-mean schedule (get_switch_step_means).
+    switch_step : int
+        Switch step (first post-switch position).
+    lags : sequence of int
+        Lags of the bound step relative to ``switch_step``.
+    ramp_steps : int
+        Ramp length of the form bound.
+    step_std, gain, loss, start_cost, error_cost
+        As in get_optimal_bounds_schedule.
+    level_min : float
+        Smallest level searched (screen units; a bound of 0 means respond at once).
+
+    Returns
+    -------
+    dict with ``rho_optimal``, ``bound_log_odds`` (optimal policy), ``bound_optimal_position``
+    (its position equivalent, exact before the switch, NaN from it on), ``rho_flat``,
+    ``flat_bound``, ``form`` (DataFrame-ready list of dicts per lag: ``lag``, ``level``,
+    ``slope``, ``level_post``, ``rho``) and ``best_lag``.
+    """
+    step_means = np.asarray(step_means, float)
+    max_steps = step_means.size
+    kw = {"step_std": step_std, "gain": gain, "loss": loss, "start_cost": start_cost, "error_cost": error_cost}
+    rho_opt, bound_l = get_optimal_bounds_schedule(step_means, **kw)
+    pre = np.arange(max_steps) < switch_step
+    bound_x = np.where(pre, step_std**2 * bound_l / (2 * step_means[0]), np.nan)
+
+    def rate(bound):
+        return evaluate_schedule_bound(bound, step_means, **kw)["reward_rate"]
+
+    res = scipy.optimize.minimize_scalar(
+        lambda lb: -rate(np.exp(lb)),
+        bounds=(np.log(level_min), np.log(1.2)),
+        method="bounded",
+        options={"xatol": 1e-4},
+    )
+    flat = float(np.exp(res.x))
+    form = []
+    for lag in lags:
+        step_at = switch_step + lag
+
+        def neg(p, step_at=step_at):
+            lv, sl, lp = np.maximum(p[0], np.log(level_min)), p[1], np.maximum(p[2], np.log(level_min))
+            return -rate(get_switch_form_bound(np.exp(lv), sl, np.exp(lp), step_at, ramp_steps, max_steps))
+
+        best = None
+        for slope0 in (-0.2, 0.0, 0.2):  # Nelder-Mead is local: start below, at and above a flat ramp
+            r = scipy.optimize.minimize(
+                neg,
+                [np.log(flat), slope0, np.log(flat)],
+                method="Nelder-Mead",
+                options={"xatol": 1e-4, "fatol": 1e-9, "maxiter": 2000},
+            )
+            best = r if best is None or r.fun < best.fun else best
+        lv, sl, lp = best.x
+        form.append(
+            {
+                "lag": lag,
+                "level": float(np.exp(max(lv, np.log(level_min)))),
+                "slope": float(sl),
+                "level_post": float(np.exp(max(lp, np.log(level_min)))),
+                "rho": float(-best.fun),
+            }
+        )
+    return {
+        "rho_optimal": rho_opt,
+        "bound_log_odds": bound_l,
+        "bound_optimal_position": bound_x,
+        "rho_flat": -float(res.fun),
+        "flat_bound": flat,
+        "form": form,
+        "best_lag": max(form, key=lambda f: f["rho"])["lag"],
     }

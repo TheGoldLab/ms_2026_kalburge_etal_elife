@@ -7,6 +7,7 @@ bounds) and against a Monte Carlo simulation of the same task rules. Each test t
 """
 
 import numpy as np
+import pytest
 
 from pigeon.ideal_observer import (
     MAX_STEPS,
@@ -17,11 +18,13 @@ from pigeon.ideal_observer import (
     evaluate_rc_bound,
     evaluate_schedule_bound,
     get_best_flat_bound,
+    get_best_switch_bounds,
     get_fixed_time_accuracy,
     get_optimal_bounds,
     get_optimal_bounds_mixture,
     get_optimal_bounds_schedule,
     get_rc_policy_outcomes,
+    get_switch_form_bound,
     get_switch_step_means,
 )
 
@@ -232,3 +235,25 @@ def test_snr_switch_optimum_waits_for_better_evidence_and_rushes_worse():
     assert b_hl[6] == 0 and b_hl[0] > 0  # guess at the last position before the evidence worsens
     for b in (0.02, 0.025, 0.03):
         assert evaluate_schedule_bound(b, sm_hl)["reward_rate"] <= rho_hl
+
+
+def test_switch_form_bound_matches_the_stopping_model_ramp():
+    b = get_switch_form_bound(0.1, np.log(2), 0.3, step_at=8, ramp_steps=3, max_steps=10)
+    np.testing.assert_allclose(b, [0.1, 0.1, 0.1, 0.1, 0.1, 0.2, 0.4, 0.8, 0.3, 0.3])
+    b = get_switch_form_bound(0.1, np.log(2), 0.3, step_at=2, ramp_steps=3, max_steps=4)
+    np.testing.assert_allclose(b, [0.4, 0.8, 0.3, 0.3])  # ramp cut short: offsets 2, 3
+
+
+def test_position_bound_rate_is_continuous_between_grid_points():
+    sm = get_switch_step_means(0.01, 0.03, switch_step=8)
+    rates = [evaluate_schedule_bound(0.05 + d, sm)["reward_rate"] for d in (0, 5e-4, 1e-3, 1.5e-3, 2e-3)]
+    assert np.all(np.diff(rates) < 0) and np.ptp(np.diff(rates)) < 0.5 * abs(np.diff(rates)).max()
+
+
+@pytest.mark.slow
+def test_best_switch_bounds_rank_optimal_form_and_flat():
+    sm = get_switch_step_means(0.01, 0.03, switch_step=12)
+    r = get_best_switch_bounds(sm, 12, lags=(0,), start_cost=2.5)
+    rho_form = r["form"][0]["rho"]
+    assert r["rho_optimal"] >= rho_form >= r["rho_flat"]
+    assert r["form"][0]["slope"] > 0  # ramps up toward better evidence
