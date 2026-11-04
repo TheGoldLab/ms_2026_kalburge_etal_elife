@@ -48,6 +48,29 @@ TRIAL_MARKER = {"marker": "o", "ms": 3, "mfc": "none", "mec": DATA_COLOR, "mew":
 EXCLUDED_MARKER = {"marker": "x", "ms": MARKER_SIZE, "color": "0.55", "mew": 1.0, "ls": "none"}
 # The participants' median (Figs 4-6): a large black circle with a white edge, over the subject points.
 MEDIAN_MARKER = {"marker": "o", "ms": 12, "color": DATA_COLOR, "mec": "w", "mew": 2, "ls": "none"}
+# A median (marker or line) that is tested against a null is black when it differs from it (p < 0.05)
+# and gray otherwise: ``median_color(p)``.
+NS_COLOR = "0.55"
+
+
+def median_color(p: float, alpha: float = 0.05) -> str:
+    """
+    Color of a tested median: ``DATA_COLOR`` if p < alpha, else ``NS_COLOR``.
+
+    Parameters
+    ----------
+    p : float
+        p value of the median's test against its null.
+    alpha : float
+        Significance level.
+
+    Returns
+    -------
+    str
+        A matplotlib color.
+    """
+    return DATA_COLOR if p < alpha else NS_COLOR
+
 
 # Commit sources in the model (Figs 3F and 3S3C): guesses orange, lapses (random choices) dark gray.
 # In Fig 3F lapses are white hatching over each source's bar (the lapse share of that source); in
