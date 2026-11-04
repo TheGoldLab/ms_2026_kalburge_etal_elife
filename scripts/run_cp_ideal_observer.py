@@ -13,7 +13,8 @@ gives, for an observer that sees Petey's exact position:
 
 The task's rules: +1 coin correct, -1 error, a 50-step timeout with no coins. Steps charged per
 trial besides the decision steps: 1 (trial start) plus the subject's fitted mean non-decision
-time (1 or 2 steps, P(NDT = 1) from stopping_fits_cp_plateau_pair.pkl), as in
+time (1 or 2 steps, P(NDT = 1) from the change-point model set's step model at the subject's best
+lag, pigeon.cp_models.get_best_step_fits), as in
 run_optimal_collapse.py.
 
 Writes data/processed/cp_ideal_observer.pkl: one row per subject x block x lag with the
@@ -32,11 +33,11 @@ from pathlib import Path
 
 import pandas as pd
 
+from pigeon.cp_models import get_best_step_fits, load_cp_model_fits
 from pigeon.ideal_observer import get_best_switch_bounds, get_switch_step_means
 from pigeon.stopping import get_stopping_model_trials
 
 OUT_DIR = Path("data/processed")
-FITS = "cp_plateau_pair"
 # condition: (group, block, pre-switch step mean, post-switch step mean)
 DESIGNS = {"LowHigh": ("B3", 3, 0.01, 0.03), "HighLow": ("B4", 4, 0.03, 0.01)}
 
@@ -66,7 +67,7 @@ def _one(args):
 
 def main():
     n_workers = int(sys.argv[1]) if len(sys.argv) > 1 else 4
-    fits = pd.read_pickle(OUT_DIR / f"stopping_fits_{FITS}.pkl")
+    fits = get_best_step_fits(load_cp_model_fits("MXSC", processed_dir=OUT_DIR))
     p1 = fits.groupby("subject_index").ndt_p1.first()
     d = get_stopping_model_trials("MXSC", [3, 4], verbose=False)
     cps = d.groupby(["subject_index", "block_index"]).change_point.agg(["first", "nunique"])

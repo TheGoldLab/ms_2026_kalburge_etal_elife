@@ -3,6 +3,7 @@ import pandas as pd
 import pytest
 
 from pigeon.cp_models import (
+    get_best_step_fits,
     get_bound_ratio_course,
     get_cp_block_params,
     get_cp_model_comparison,
@@ -132,3 +133,11 @@ def test_bound_ratio_course_collapse_needs_knee():
         get_bound_ratio_course(params, [0])
     v = get_bound_ratio_course(params, [0, 1], knees=[4])[0]
     assert v == pytest.approx(np.exp([-0.1, -0.2]))
+
+
+def test_best_step_fits_takes_each_subjects_best_lag():
+    """The returned rows are each subject's lowest-NLL step lag, every block."""
+    fits = {f"step_lag{lag}": _fit([10 + abs(lag), 10 + abs(lag - 1)], 6, lag=lag) for lag in (-1, 0, 1)}
+    out = get_best_step_fits(fits)
+    assert out.groupby("subject_index").lag.first().to_dict() == {1: 0, 2: 1}
+    assert len(out) == 8 and out.groupby("subject_index").group.nunique().eq(4).all()

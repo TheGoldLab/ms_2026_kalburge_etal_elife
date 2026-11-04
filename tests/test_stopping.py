@@ -606,3 +606,36 @@ def test_simulated_data_table_keeps_trial_order():
     fit = pd.DataFrame([{"subject_index": 1, "group": "B1", **TRUE, "ndt_p1": NDT_PROBS[0], "ndt_p2": NDT_PROBS[1]}])
     s = simulate_stopping_data_table(d, fit, group_col="condition", num_reps=2, rng=np.random.default_rng(0))
     assert s.trial_number.tolist() == [12, 10, 11, 15] * 2 and s.rep.tolist() == [0] * 4 + [1] * 4
+
+
+def test_bound_change_point_moves_only_the_bound():
+    """
+    bound_change_point = change_point reproduces the default; a separate bound change point moves the bound step
+    (with an unreachable pre bound and a zero post bound, every commit lands on it) but not the step-mean change.
+    """
+    common = {"change_point": 8, "generative_mean_post": 0.03, "bound_scale_post": 0.12}
+    a = _sim(500, 0.01, 3, **common)
+    b = _sim(500, 0.01, 3, **common, bound_change_point=8)
+    pd.testing.assert_frame_equal(a, b)
+    rates = {"guess_rate": 0.0, "lapse_rate": 0.0, "anticipation_rate": 0.0, "sensory_std": 0.0, "bound_cv": 0.03}
+    for bcp in (6, 8, 10):
+        d = _sim(
+            300, 0.01, 4, **{**common, **rates, "bound_scale": 1e3, "bound_scale_post": 1e-9}, bound_change_point=bcp
+        )
+        assert (d["commit_step"] == bcp).all()
+    # The walk is the same whatever the bound does (first 12 positions of trials that never commit early).
+    slow = {**rates, "bound_scale": 1e3, "bound_scale_post": 1e3, "max_steps": 30}
+    x = [
+        np.stack(
+            [
+                s[:12]
+                for s in _sim(200, 0.01, 5, change_point=8, generative_mean_post=0.03, bound_change_point=bcp, **slow)[
+                    "steps"
+                ]
+            ]
+        )
+        for bcp in (6, 10)
+    ]
+    np.testing.assert_array_equal(x[0], x[1])
+    with pytest.raises(ValueError):
+        _sim(10, 0.01, 0, change_point=3, bound_change_point=0)

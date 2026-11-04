@@ -1379,6 +1379,7 @@ def simulate_stopping_trials(
     slope_pre=0.0,
     pre_slope_anchor="change_point",
     extra_late_slope=0.0,
+    bound_change_point=None,
 ):
     """
     Simulate trials from the stopping model (the generative model fit by fit_stopping_model).
@@ -1425,6 +1426,12 @@ def simulate_stopping_trials(
     extra_late_slope : float
         Extra change in log theta per step after the knee, on every trial
         (knee form only; 0 = none).
+    bound_change_point : int, (num_trials,) array or None
+        Position index from which the post bound, guess rate and slopes apply,
+        and the anchor of ``slope_pre``, when it differs from the step-mean
+        change (a fitted bound lag: change_point + D, as in the change-point
+        model set's shifted ``change_point`` column); None = ``change_point``.
+        Trials with ``change_point`` 0 have no change of either kind.
 
     Returns
     -------
@@ -1443,6 +1450,13 @@ def simulate_stopping_trials(
     cp = np.broadcast_to(np.asarray(change_point, int), (n,))
     j = np.arange(max_steps + 1)[None, :]
     lpost = (cp[:, None] > 0) & (j >= cp[:, None])
+    if bound_change_point is None:
+        bcp, lbpost = cp, lpost
+    else:
+        bcp = np.where(cp > 0, np.broadcast_to(np.asarray(bound_change_point, int), (n,)), 0)
+        if np.any(bcp[cp > 0] < 1):
+            raise ValueError("bound_change_point must be >= 1 where change_point > 0.")
+        lbpost = (bcp[:, None] > 0) & (j >= bcp[:, None])
 
     sgn = rng.choice([-1.0, 1.0], n)
     means = np.where(lpost[:, 1:], post(generative_mean_post, generative_mean), generative_mean) * sgn[:, None]
@@ -1455,18 +1469,18 @@ def simulate_stopping_trials(
     else:
         lh = np.zeros(len(knots)) if log_h is None else np.asarray(log_h, float)
         h = np.exp(np.interp(np.arange(max_steps + 1), knots, lh))[None, :]
-    theta = np.where(lpost, post(bound_scale_post, bound_scale), bound_scale) * h
+    theta = np.where(lbpost, post(bound_scale_post, bound_scale), bound_scale) * h
     if slope_post:
-        theta = theta * np.exp(np.where(lpost, slope_post * (j - cp[:, None]), 0.0))
+        theta = theta * np.exp(np.where(lbpost, slope_post * (j - bcp[:, None]), 0.0))
     if slope_pre:
-        theta = theta * np.exp(slope_pre * _pre_cp_offsets(j[0], cp, pre_slope_anchor))
+        theta = theta * np.exp(slope_pre * _pre_cp_offsets(j[0], bcp, pre_slope_anchor))
     if extra_late_slope:
         if knee_shape is None:
             raise ValueError("extra_late_slope needs knee_shape.")
         theta = theta * np.exp(extra_late_slope * np.maximum(j - knee_shape[1], 0.0))
     mult = _gamma_ppf(rng.random(n), bound_cv)
     hit_bound = np.abs(perceived) >= theta * mult[:, None]
-    gr = np.where(lpost, post(guess_rate_post, guess_rate), guess_rate)
+    gr = np.where(lbpost, post(guess_rate_post, guess_rate), guess_rate)
     if log_g is not None:
         gr = _shift_logit(gr, np.interp(np.arange(max_steps + 1), knots, np.asarray(log_g, float))[None, :])
     hit_guess = rng.random((n, max_steps + 1)) < gr

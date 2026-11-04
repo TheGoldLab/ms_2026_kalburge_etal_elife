@@ -126,6 +126,29 @@ def get_cp_model_comparison(model_fits: dict) -> pd.DataFrame:
     return table.drop(columns=conv)
 
 
+def get_best_step_fits(model_fits: dict, comparison: pd.DataFrame | None = None) -> pd.DataFrame:
+    """
+    The step model's fit rows at each subject's best lag.
+
+    Parameters
+    ----------
+    model_fits : dict
+        {name: fit table} as from load_cp_model_fits (needs the ``step_lag<D>`` entries).
+    comparison : pd.DataFrame or None
+        From get_cp_model_comparison (its ``best_lag``); None = computed from model_fits.
+
+    Returns
+    -------
+    pd.DataFrame
+        One row per subject x block, the ``step_lag<best D>`` fit (``lag`` column = D).
+    """
+    if comparison is None:
+        comparison = get_cp_model_comparison(model_fits)
+    steps = pd.concat([f for name, f in model_fits.items() if name.startswith("step_lag")], ignore_index=True)
+    best = comparison["best_lag"].rename("lag").reset_index()
+    return steps.merge(best, on=["subject_index", "lag"]).sort_values(["subject_index", "group"], ignore_index=True)
+
+
 def get_pooled_ll_gain(comparison: pd.DataFrame, model: str, reference: str, n_boot: int = 10000, rng=None) -> dict:
     """
     Log-likelihood gain of one model over another, summed over subjects, with a subject bootstrap.
