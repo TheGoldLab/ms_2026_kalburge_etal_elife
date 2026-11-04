@@ -34,7 +34,7 @@ change block also gives the pre-change level. It reads
 stopping_fits_rc_plateau_pair.pkl and writes stopping_fits_rc_matched.pkl.
 
 Writes data/processed/stopping_fits_cp_matched.pkl (one row per subject x
-block), for Figure06_cpSummary (RC: stopping_fits_rc_matched.pkl, for
+block), for the archived Figure06_cpSummary (RC: stopping_fits_rc_matched.pkl, for
 Figure07_rcSummary). Run from the project root (about a minute):
 
     uv run python scripts/run_stopping_fits_cp_matched.py [--task RC] > data/processed/stopping_fits_cp_matched.log 2>&1

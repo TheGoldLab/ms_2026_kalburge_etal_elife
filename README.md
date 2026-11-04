@@ -85,7 +85,7 @@ In `notebooks/figures/` (`Figure` notebooks), `notebooks/explore/` (`Explore_`) 
 | `Figure05S01_collapseByCondition` | Late bound slope (after the transition) in every condition |
 | `Figure05S02_blockedSNRPD` | Low- vs. high-SNR bounds in the predefined-bound task (Figure 5's top row for PD) |
 | `Figure05S03_optimalCollapse` | Optimal bound over the trial with zero-SNR trials mixed in, and its gain over the best flat bound (data: `scripts/run_optimal_collapse.py`) |
-| `Figure06_cpSummary` | Change-point task: anticipation and step of the bound vs. matched fixed blocks, with reward-rate incentives |
+| `Figure06_scSummary` | SNR-change task: bound course around the switch (step model) vs. ideal observer and own-model best, with level and step reward-rate incentives |
 | `Figure08_rewardRateIncentives` | How many blocks an ideal participant would need to tell each bound policy from the best, with participants' bounds (penalty, mixed-SNR and change-point blocks); a slot for the reward-change task |
 | `Explore_NDT` | How `get_bounds` estimates the NDT |
 | `Explore_boundDefinition` | How `get_bounds` defines the bound at the commit step (peak-step rule) |
