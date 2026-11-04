@@ -250,13 +250,15 @@ def summarize_cp_ideal_observer(
     Parameters
     ----------
     ideal : pd.DataFrame
-        data/processed/cp_ideal_observer.pkl (scripts/run_cp_ideal_observer.py): one row per
-        subject x condition x lag.
+        data/processed/cp_ideal_observer.pkl (scripts/run_cp_ideal_observer.py) or
+        rc_ideal_observer.pkl (scripts/run_rc_ideal_observer.py): one row per subject x
+        condition x lag.
     ramp_steps : int
         Ramp length used there.
     with_fixed : bool
-        Also find the fixed-block reference: the best flat bound when the pre-switch step mean
-        holds for the whole trial (same subject's start cost; ~0.1 s per row).
+        Also give the fixed-block reference: the best flat bound when the pre-switch step mean
+        holds for the whole trial (same subject's start cost; ~0.1 s per row), or the
+        ``fixed_bound`` column of ``ideal`` when it has one (RC).
     pre_step_means : dict or None
         {condition: pre-switch step mean}; default MXSC's (LowHigh 0.01, HighLow 0.03).
 
@@ -302,7 +304,11 @@ def summarize_cp_ideal_observer(
         "gain_form",
         "form_share",
     ]
-    if with_fixed:
+    if with_fixed and "fixed_bound" in b:
+        b["level_ratio"] = b["level"] / b["fixed_bound"]
+        b["post_ratio"] = b["level_post"] / b["fixed_bound"]
+        cols += ["fixed_bound", "level_ratio", "post_ratio"]
+    elif with_fixed:
         b["fixed_bound"] = [
             get_best_flat_schedule_bound(np.full(MAX_STEPS, pre_step_means[c]), start_cost=sc)[0]
             for c, sc in zip(b["condition"], b["start_cost"], strict=True)

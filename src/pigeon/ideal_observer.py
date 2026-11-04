@@ -69,6 +69,15 @@ on L instead (rules as in get_optimal_bounds; MXSC's are +1 / -1 coin, 1 start s
 step charge), giving a bound on |L|, i.e. on posterior accuracy. ``evaluate_schedule_bound``
 gives the reward rate of a bound on position (what the stopping model fits) or on L under
 the same schedule.
+
+RC reward switches with a non-decision time (``get_best_rc_switch_bounds``)
+--------------------------------------------------------------------------
+For Figure 7, a decision at position k pays the post-switch reward when k + NDT >= switch_step
+(the key press lands after the switch). ``get_rc_reward_schedule`` turns that rule, with the
+subject's NDT distribution, into an expected (gain, loss) per decision step, which the dynamic
+program takes in place of a single switch step (the observer is risk-neutral). As for SNR
+switches, ``get_best_rc_switch_bounds`` compares the optimal policy with the best flat bound
+and the best bound of the change-point stopping model's form at each lag.
 """
 
 from __future__ import annotations
@@ -123,17 +132,16 @@ def _transition(x, mu, sigma):
     return trans / trans.sum(1, keepdims=True), np.maximum(p_right, 1 - p_right)
 
 
-def _backward_induction(
-    rho, p_correct, trans, reward_pre, reward_post, switch_step, error_cost, max_steps, stop_given=None
-):
+def _backward_induction(rho, p_correct, trans, rewards, error_cost, max_steps, stop_given=None):
     """
     Value of a new trial at x = 0 (before the start cost) and the stop mask, for one reward rate rho.
-    With ``stop_given`` ((max_steps, n_x) bool) the policy is fixed instead of optimized.
+    ``rewards`` is (max_steps, 2): (gain, loss) of a response at each shown position. With
+    ``stop_given`` ((max_steps, n_x) bool) the policy is fixed instead of optimized.
     """
     v = np.zeros(p_correct.size)  # t = max_steps: timeout, no coins
     stop = np.zeros((max_steps, p_correct.size), bool)
     for tt in range(max_steps - 1, -1, -1):
-        gain, loss = reward_post if tt >= switch_step else reward_pre
+        gain, loss = rewards[tt]
         respond = gain * p_correct - (loss + rho * error_cost) * (1 - p_correct)
         wait = -rho + trans @ v
         stop[tt] = respond >= wait if stop_given is None else stop_given[tt]
@@ -141,10 +149,53 @@ def _backward_induction(
     return v[p_correct.size // 2], stop
 
 
+@functools.lru_cache(maxsize=8)
 def _rc_grid(step_mean, step_std):
     x = np.linspace(-X_HALF_WIDTH, X_HALF_WIDTH, X_POINTS)
     trans, p_correct = _transition(x, step_mean, step_std)
     return x, trans, p_correct
+
+
+def get_rc_reward_schedule(
+    reward_pre: tuple[float, float],
+    reward_post: tuple[float, float] | None = None,
+    switch_step: int | None = None,
+    ndt_probs: dict | None = None,
+    max_steps: int = MAX_STEPS,
+) -> np.ndarray:
+    """
+    Expected (gain, loss) of a response decided at each position, for a reward switch.
+
+    The task pays the post-switch reward for a key press at RT >= switch_step + 1, i.e. for a
+    decision at position k with k + NDT >= switch_step. With no non-decision time (``ndt_probs``
+    None) that is k >= switch_step, the rule of get_optimal_bounds; with an NDT distribution the
+    reward of a decision at k is the mixture P(k + NDT >= switch_step) post + the rest pre. The
+    ideal observer is risk-neutral, so the expected reward is all its dynamic program needs (the
+    NDT's steps themselves go into the start cost).
+
+    Parameters
+    ----------
+    reward_pre, reward_post : (gain, loss)
+        Coins before and from the switch; ``reward_post`` None = no switch.
+    switch_step : int or None
+        The task's switch step (first shown position at which a press earns ``reward_post``).
+    ndt_probs : dict or None
+        {NDT in steps: probability}, e.g. {1: p, 2: 1 - p}; None = no NDT.
+    max_steps : int
+        Trial length.
+
+    Returns
+    -------
+    (max_steps, 2) array
+        Expected gain and loss of a response decided at positions 0..max_steps-1.
+    """
+    pre = np.asarray(reward_pre, float)
+    if reward_post is None or switch_step is None:
+        return np.tile(pre, (max_steps, 1))
+    ndt_probs = {0: 1.0} if ndt_probs is None else ndt_probs
+    k = np.arange(max_steps)
+    p_post = sum(p * (k + ndt >= switch_step) for ndt, p in ndt_probs.items())
+    return (1 - p_post)[:, None] * pre + p_post[:, None] * np.asarray(reward_post, float)
 
 
 def _bound_to_stop(x, bound):
@@ -163,6 +214,7 @@ def get_optimal_bounds(
     error_cost: float = RC_ERROR_COST,
     max_steps: int = MAX_STEPS,
     n_bisect: int = 60,
+    reward_schedule=None,
 ) -> tuple[float, np.ndarray]:
     """
     Reward-rate-maximizing bound at each step of a trial (see module docstring).
@@ -183,6 +235,9 @@ def get_optimal_bounds(
         Trial length; a trial with no response by then times out with no coins.
     n_bisect : int
         Bisection iterations on the reward rate (60 halvings: machine precision).
+    reward_schedule : (max_steps, 2) array or None
+        (gain, loss) at each position (get_rc_reward_schedule, e.g. with a non-decision time);
+        overrides ``reward_pre``, ``reward_post`` and ``switch_step``.
 
     Returns
     -------
@@ -192,11 +247,12 @@ def get_optimal_bounds(
         Optimal bound (|position| at which to respond) at shown positions 0..max_steps-1,
         NaN where waiting is optimal at every position.
     """
-    if reward_post is None or switch_step is None:
-        reward_post, switch_step = reward_pre, max_steps
+    if reward_schedule is None:
+        reward_schedule = get_rc_reward_schedule(reward_pre, reward_post, switch_step, max_steps=max_steps)
+    rewards = np.asarray(reward_schedule, float)
     x, trans, p_correct = _rc_grid(step_mean, step_std)
-    args = (p_correct, trans, reward_pre, reward_post, switch_step, error_cost, max_steps)
-    lo, hi = 0.0, float(max(reward_pre[0], reward_post[0]))  # rho can't exceed the largest gain per step
+    args = (p_correct, trans, rewards, error_cost, max_steps)
+    lo, hi = 0.0, float(rewards[:, 0].max())  # rho can't exceed the largest gain per step
     for _ in range(n_bisect):
         rho = (lo + hi) / 2
         v0, _ = _backward_induction(rho, *args)
@@ -218,6 +274,7 @@ def evaluate_rc_bound(
     error_cost: float = RC_ERROR_COST,
     max_steps: int = MAX_STEPS,
     n_bisect: int = 60,
+    reward_schedule=None,
 ) -> float:
     """
     Reward rate (coins per step) of a given bound policy under the rules of get_optimal_bounds.
@@ -228,23 +285,28 @@ def evaluate_rc_bound(
         Respond when |position| >= bound[t] (a scalar is a flat bound; NaN = never respond at t).
     reward_pre, reward_post, switch_step, step_mean, step_std, start_cost, error_cost, max_steps, n_bisect
         As in get_optimal_bounds.
+    reward_schedule : (max_steps, 2) array or None
+        As in get_optimal_bounds.
+
+    ``n_bisect`` is accepted for compatibility and unused: the rate of a fixed policy is solved exactly.
 
     Returns
     -------
     float
         Reward rate, coins per step (negative if the policy loses coins on average).
     """
-    if reward_post is None or switch_step is None:
-        reward_post, switch_step = reward_pre, max_steps
+    if reward_schedule is None:
+        reward_schedule = get_rc_reward_schedule(reward_pre, reward_post, switch_step, max_steps=max_steps)
+    rewards = np.asarray(reward_schedule, float)
     x, trans, p_correct = _rc_grid(step_mean, step_std)
     stop = _bound_to_stop(x, np.broadcast_to(np.asarray(bound, float), (max_steps,)))
-    args = (p_correct, trans, reward_pre, reward_post, switch_step, error_cost, max_steps, stop)
-    lo, hi = -float(max(reward_pre[1], reward_post[1])), float(max(reward_pre[0], reward_post[0]))
-    for _ in range(n_bisect):
-        rho = (lo + hi) / 2
-        v0, _ = _backward_induction(rho, *args)
-        lo, hi = (rho, hi) if v0 - rho * start_cost > 0 else (lo, rho)
-    return (lo + hi) / 2
+    args = (p_correct, trans, rewards, error_cost, max_steps, stop)
+    # With the policy fixed, the value of a new trial is linear in rho, V0(rho) = A - rho * B (A: expected
+    # coins, B: expected steps charged after the start), so two passes give the root of V0 = rho * start_cost
+    # exactly; the bisection of get_optimal_bounds is needed only when the policy depends on rho.
+    a, _ = _backward_induction(0.0, *args)
+    a_minus_b, _ = _backward_induction(1.0, *args)
+    return float(a / (a - a_minus_b + start_cost))
 
 
 def get_rc_policy_outcomes(
@@ -891,6 +953,20 @@ def get_best_switch_bounds(
         return evaluate_schedule_bound(bound, step_means, **kw)["reward_rate"]
 
     flat, rho_flat = get_best_flat_schedule_bound(step_means, level_min=level_min, **kw)
+    form = _best_form_bounds(rate, flat, switch_step, lags, ramp_steps, level_min, max_steps)
+    return {
+        "rho_optimal": rho_opt,
+        "bound_log_odds": bound_l,
+        "bound_optimal_position": bound_x,
+        "rho_flat": rho_flat,
+        "flat_bound": flat,
+        "form": form,
+        "best_lag": max(form, key=lambda f: f["rho"])["lag"],
+    }
+
+
+def _best_form_bounds(rate, flat, switch_step, lags, ramp_steps, level_min, max_steps):
+    """Best stopping-model-form bound (level, ramp slope, post level) at each lag, by Nelder-Mead on log levels."""
     form = []
     for lag in lags:
         step_at = switch_step + lag
@@ -918,9 +994,115 @@ def get_best_switch_bounds(
                 "rho": float(-best.fun),
             }
         )
+    return form
+
+
+def get_best_flat_rc_bound(
+    reward_schedule,
+    step_mean: float = RC_STEP_MEAN,
+    step_std: float = RC_STEP_STD,
+    start_cost: float = RC_START_COST,
+    error_cost: float = RC_ERROR_COST,
+    level_min: float = 1e-3,
+) -> tuple[float, float]:
+    """
+    Best flat position bound under an RC reward schedule, and its reward rate.
+
+    Bounded scalar search on the log bound, in [``level_min``, 1.2], with evaluate_rc_bound.
+
+    Parameters
+    ----------
+    reward_schedule : (max_steps, 2) array
+        From get_rc_reward_schedule (constant for a fixed block).
+    step_mean, step_std, start_cost, error_cost : float
+        As in get_optimal_bounds.
+    level_min : float
+        Smallest bound searched.
+
+    Returns
+    -------
+    bound : float
+        Best flat bound (|position|).
+    rho : float
+        Its reward rate, coins per step.
+    """
+    rewards = np.asarray(reward_schedule, float)
+    kw = {
+        "step_mean": step_mean,
+        "step_std": step_std,
+        "start_cost": start_cost,
+        "error_cost": error_cost,
+        "max_steps": len(rewards),
+        "reward_schedule": rewards,
+    }
+    res = scipy.optimize.minimize_scalar(
+        lambda lb: -evaluate_rc_bound(np.exp(lb), None, **kw),
+        bounds=(np.log(level_min), np.log(1.2)),
+        method="bounded",
+        options={"xatol": 1e-4},
+    )
+    return float(np.exp(res.x)), -float(res.fun)
+
+
+def get_best_rc_switch_bounds(
+    reward_schedule,
+    switch_step: int,
+    lags=(-2, -1, 0, 1, 2),
+    ramp_steps: int = 5,
+    step_mean: float = RC_STEP_MEAN,
+    step_std: float = RC_STEP_STD,
+    start_cost: float = RC_START_COST,
+    error_cost: float = RC_ERROR_COST,
+    level_min: float = 1e-3,
+) -> dict:
+    """
+    Ideal observer around a known reward switch (RC): optimal, best flat and best model-form bound.
+
+    The RC counterpart of get_best_switch_bounds: the step mean is constant, so position is
+    sufficient and the optimal policy is a position bound (get_optimal_bounds); the form bound
+    (get_switch_form_bound: level, ramp over the last ``ramp_steps`` steps, post level) steps at
+    decision step ``switch_step`` + lag, for each lag, as the change-point stopping model does.
+
+    Parameters
+    ----------
+    reward_schedule : (max_steps, 2) array
+        Expected (gain, loss) per decision step (get_rc_reward_schedule, with the subject's NDT).
+    switch_step : int
+        The task's switch step (the stopping model's ``change_point``).
+    lags : sequence of int
+        Lags of the bound step relative to ``switch_step``.
+    ramp_steps : int
+        Ramp length of the form bound.
+    step_mean, step_std, start_cost, error_cost : float
+        As in get_optimal_bounds.
+    level_min : float
+        Smallest level searched.
+
+    Returns
+    -------
+    dict with ``rho_optimal``, ``bound_optimal_position`` (the optimal bound at every position),
+    ``rho_flat``, ``flat_bound``, ``form`` (list of dicts per lag: ``lag``, ``level``, ``slope``,
+    ``level_post``, ``rho``) and ``best_lag``.
+    """
+    rewards = np.asarray(reward_schedule, float)
+    max_steps = len(rewards)
+    kw = {
+        "step_mean": step_mean,
+        "step_std": step_std,
+        "start_cost": start_cost,
+        "error_cost": error_cost,
+        "max_steps": max_steps,
+        "reward_schedule": rewards,
+    }
+    rho_opt, bound_x = get_optimal_bounds(None, **kw)
+
+    def rate(bound):
+        return evaluate_rc_bound(bound, None, **kw)
+
+    flat, rho_flat = get_best_flat_rc_bound(rewards, step_mean, step_std, start_cost, error_cost, level_min=level_min)
+    form = _best_form_bounds(rate, flat, switch_step, lags, ramp_steps, level_min, max_steps)
     return {
         "rho_optimal": rho_opt,
-        "bound_log_odds": bound_l,
         "bound_optimal_position": bound_x,
         "rho_flat": rho_flat,
         "flat_bound": flat,

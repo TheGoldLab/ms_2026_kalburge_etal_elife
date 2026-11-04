@@ -18,12 +18,15 @@ from pigeon.ideal_observer import (
     evaluate_rc_bound,
     evaluate_schedule_bound,
     get_best_flat_bound,
+    get_best_flat_rc_bound,
+    get_best_rc_switch_bounds,
     get_best_switch_bounds,
     get_fixed_time_accuracy,
     get_optimal_bounds,
     get_optimal_bounds_mixture,
     get_optimal_bounds_schedule,
     get_rc_policy_outcomes,
+    get_rc_reward_schedule,
     get_switch_form_bound,
     get_switch_step_means,
 )
@@ -257,3 +260,41 @@ def test_best_switch_bounds_rank_optimal_form_and_flat():
     rho_form = r["form"][0]["rho"]
     assert r["rho_optimal"] >= rho_form >= r["rho_flat"]
     assert r["form"][0]["slope"] > 0  # ramps up toward better evidence
+
+
+def test_rc_reward_schedule_mixes_rewards_over_the_non_decision_time():
+    rs = get_rc_reward_schedule(LOW, HIGH, switch_step=12, ndt_probs={1: 0.6, 2: 0.4})
+    # A decision at k pays the post reward when k + NDT >= 12: never at k <= 9, with P(NDT = 2) at k = 10.
+    np.testing.assert_allclose(rs[9], LOW)
+    np.testing.assert_allclose(rs[10], 0.6 * np.array(LOW) + 0.4 * np.array(HIGH))
+    np.testing.assert_allclose(rs[11], HIGH)
+    # Without an NDT it is get_optimal_bounds' single switch step.
+    rho_a, b_a = get_optimal_bounds(LOW, HIGH, 12)
+    rho_b, b_b = get_optimal_bounds(None, reward_schedule=get_rc_reward_schedule(LOW, HIGH, 12))
+    assert rho_a == rho_b
+    np.testing.assert_array_equal(b_a, b_b)
+
+
+def test_rc_bound_evaluation_is_exact_for_a_fixed_policy():
+    # The two-pass linear solve is the root that bisection approaches.
+    bound = np.linspace(0.3, 0.1, MAX_STEPS)
+    rho = evaluate_rc_bound(bound, LOW, HIGH, 12)
+    rho_opt, b_opt = get_optimal_bounds(LOW, HIGH, 12)
+    assert rho < rho_opt
+    assert evaluate_rc_bound(b_opt, LOW, HIGH, 12) == pytest.approx(rho_opt, rel=1e-9)
+
+
+def test_best_flat_rc_bound_is_the_same_for_both_reward_scales():
+    b_low, rho_low = get_best_flat_rc_bound(get_rc_reward_schedule(LOW), start_cost=2.4)
+    b_high, rho_high = get_best_flat_rc_bound(get_rc_reward_schedule(HIGH), start_cost=2.4)
+    assert b_low == pytest.approx(b_high, rel=1e-3)
+    assert rho_high == pytest.approx(3 * rho_low, rel=1e-6)
+
+
+@pytest.mark.slow
+def test_best_rc_switch_bounds_rank_optimal_form_and_flat():
+    rs = get_rc_reward_schedule(HIGH, LOW, 12, {1: 0.6, 2: 0.4})
+    r = get_best_rc_switch_bounds(rs, 12, lags=(-1,), start_cost=2.4)
+    rho_form = r["form"][0]["rho"]
+    assert r["rho_optimal"] >= rho_form - 1e-9 >= r["rho_flat"] - 2e-9
+    assert r["form"][0]["slope"] < 0  # falling reward: the bound comes down toward the switch
