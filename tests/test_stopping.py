@@ -639,3 +639,39 @@ def test_bound_change_point_moves_only_the_bound():
     np.testing.assert_array_equal(x[0], x[1])
     with pytest.raises(ValueError):
         _sim(10, 0.01, 0, change_point=3, bound_change_point=0)
+
+
+def test_layout_index_of_post_parameters():
+    """index_of finds per-group and post-only parameters (post ones only for groups with change points)."""
+    lay = _Layout(3, ("bound_scale",), 2, "shared", 3, None, post_groups=np.array([False, True, True]))
+    assert lay.index_of("bound_scale", 2) == 2
+    assert lay.index_of("bound_scale_post", 1) == 15  # after 5 per-group params x 3 groups
+    assert lay.index_of("bound_scale_post", 2) == 16
+    with pytest.raises(ValueError):
+        lay.index_of("bound_scale_post", 0)
+
+
+@pytest.mark.slow
+def test_profile_holds_a_log_ratio_and_costs_likelihood_away_from_the_fit():
+    """
+    A profile constraint holds the B3 / B1 level ratio exactly; at the fitted ratio it reproduces the free fit's
+    objective, and away from it the objective rises.
+    """
+    d = pd.concat(
+        [
+            _sim(800, 0.02, 61).assign(condition="B1"),
+            _sim(800, 0.02, 62, bound_scale=0.3).assign(condition="B3"),
+        ],
+        ignore_index=True,
+    )
+    kw = {"group_col": "condition", "time_course": "flat"}
+    free = fit_stopping_model(d, **kw)
+    bs = free["params"].set_index("group")["bound_scale"]
+    prof = {"name": "bound_scale", "group": "B3", "ref_name": "bound_scale", "ref_group": "B1"}
+    at_fit = fit_stopping_model(d, start_fit=free["params"], profile={**prof, "value": np.log(bs.B3 / bs.B1)}, **kw)
+    away = fit_stopping_model(d, start_fit=free["params"], profile={**prof, "value": np.log(1.0)}, **kw)
+    assert abs(at_fit["objective"] - free["objective"]) < 0.05
+    assert at_fit["n_params"] == free["n_params"] - 1
+    q = away["params"].set_index("group")["bound_scale"]
+    assert abs(q.B3 / q.B1 - 1.0) < 1e-9
+    assert away["objective"] > free["objective"] + 2

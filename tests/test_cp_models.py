@@ -9,6 +9,7 @@ from pigeon.cp_models import (
     get_cp_model_comparison,
     get_cp_model_file,
     get_pooled_ll_gain,
+    get_profile_ci,
     load_cp_model_fits,
     summarize_cp_ideal_observer,
 )
@@ -141,3 +142,22 @@ def test_best_step_fits_takes_each_subjects_best_lag():
     out = get_best_step_fits(fits)
     assert out.groupby("subject_index").lag.first().to_dict() == {1: 0, 2: 1}
     assert len(out) == 8 and out.groupby("subject_index").group.nunique().eq(4).all()
+
+
+def test_profile_ci_quadratic_and_censored_sides():
+    """A quadratic profile gives estimate +- z * sd; a side that never rises far enough is censored."""
+    v = np.linspace(-1, 1, 41)
+    sd = 0.2
+    quad = pd.DataFrame({"value": v, "objective": 0.5 * ((v - 0.1) / sd) ** 2})
+    flat_hi = pd.DataFrame({"value": v, "objective": np.where(v < 0, 0.5 * (v / sd) ** 2, 0.0)})
+    rows = pd.concat([quad.assign(param="level"), flat_hi.assign(param="step")], ignore_index=True).assign(
+        subject_index=1, model="step", group="B3", direction=1
+    )
+    ci = get_profile_ci(rows).set_index("param")
+    assert ci.loc["level", "estimate"] == pytest.approx(0.1)
+    assert ci.loc["level", "lo"] == pytest.approx(0.1 - 1.96 * sd, abs=0.01)
+    assert ci.loc["level", "hi"] == pytest.approx(0.1 + 1.96 * sd, abs=0.01)
+    assert ci.loc["level", "se"] == pytest.approx(sd, rel=0.03)
+    assert not ci.loc["level", ["lo_censored", "hi_censored"]].any()
+    assert ci.loc["step", "hi_censored"] and ci.loc["step", "hi"] == 1.0
+    assert not ci.loc["step", "lo_censored"]

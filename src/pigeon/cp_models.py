@@ -24,13 +24,15 @@ fixed lag would, so the ramp and collapse comparisons, which are made at that sa
 fair to each other but the none-vs-step gain is optimistic), get_pooled_ll_gain sums an LL gain
 over subjects with a subject bootstrap, and get_cp_block_params gives the parameters of
 interest per change block. summarize_cp_ideal_observer puts the ideal observer's best bound of
-the same form (scripts/run_cp_ideal_observer.py) into the same units.
+the same form (scripts/run_cp_ideal_observer.py) into the same units. get_profile_ci turns the
+profile-likelihood sweeps of scripts/run_cp_profiles.py into per-subject intervals.
 """
 
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import scipy.stats
 
 from pigeon.path_defaults import DATA_DIR
 
@@ -362,3 +364,64 @@ def get_bound_ratio_course(params: pd.DataFrame, rel_steps, ramp_steps: int = RA
                 raise ValueError("extra_late_slope needs knees.")
             out = out * np.exp(extra * np.maximum(step - np.asarray(knees, float)[:, None], 0.0))
     return out
+
+
+def get_profile_ci(profiles: pd.DataFrame, level: float = 0.95, col: str = "objective") -> pd.DataFrame:
+    """
+    Per-subject profile-likelihood intervals from the sweeps of scripts/run_cp_profiles.py.
+
+    The estimate is the swept value with the lowest ``col``; each limit is where ``col`` first
+    rises chi2(1, level) / 2 above that minimum on its side, interpolated linearly between the
+    two bracketing points. A side whose sweep never rises that far (it stopped at its last
+    offset or at a search limit) is censored: the limit is the last value reached, flagged in
+    ``lo_censored`` / ``hi_censored``.
+
+    Parameters
+    ----------
+    profiles : pd.DataFrame
+        Rows of run_cp_profiles.py: ``subject_index``, ``model``, ``param``, ``group``,
+        ``direction``, ``value``, and ``col``.
+    level : float
+        Coverage of the interval.
+    col : str
+        Profiled quantity, ``objective`` (penalized, the default) or ``nll``.
+
+    Returns
+    -------
+    pd.DataFrame, one row per subject x model x param x group
+        ``estimate``, ``lo``, ``hi``, ``lo_censored``, ``hi_censored``, ``se`` (interval half-width /
+        the normal quantile, for inverse-variance weighting; censored sides use the reached value),
+        ``n_points``.
+    """
+    crit = scipy.stats.chi2.ppf(level, 1) / 2
+    z = scipy.stats.norm.ppf(0.5 + level / 2)
+    rows = []
+    for key, g in profiles.groupby(["subject_index", "model", "param", "group"]):
+        g = g.drop_duplicates("value").sort_values("value")
+        v, f = g["value"].to_numpy(float), g[col].to_numpy(float)
+        i0 = int(np.argmin(f))
+        rise = f - f[i0]
+        limits, censored = [], []
+        for side in (-1, 1):
+            idx = np.arange(i0, -1, -1) if side < 0 else np.arange(i0, len(v))
+            above = np.flatnonzero(rise[idx] > crit)
+            if above.size:
+                j, k = idx[above[0] - 1], idx[above[0]]
+                limits.append(v[j] + (crit - rise[j]) / (rise[k] - rise[j]) * (v[k] - v[j]))
+                censored.append(False)
+            else:
+                limits.append(v[idx[-1]])
+                censored.append(True)
+        rows.append(
+            dict(
+                zip(("subject_index", "model", "param", "group"), key),
+                estimate=v[i0],
+                lo=limits[0],
+                hi=limits[1],
+                lo_censored=censored[0],
+                hi_censored=censored[1],
+                se=(limits[1] - limits[0]) / (2 * z),
+                n_points=len(v),
+            )
+        )
+    return pd.DataFrame(rows)

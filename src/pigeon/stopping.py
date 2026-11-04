@@ -801,6 +801,20 @@ class _Layout:
             ]
         )
 
+    def index_of(self, name, group):
+        """Position of free parameter ``name`` for group index ``group`` in the transformed vector."""
+        i = 0
+        for n, size, _ in self.spec:
+            if n == name:
+                if self.is_post(n):
+                    hit = np.flatnonzero(self.post_idx == group)
+                    if not hit.size:
+                        raise ValueError(f"{name} is not free for group {group} (no change-point trials).")
+                    return i + int(hit[0])
+                return i + (0 if size == 1 else group)
+            i += size
+        raise ValueError(f"{name} is not a free parameter of this model.")
+
     def owners(self, per_group_shapes):
         """Group each free parameter belongs to (-1: it affects every group's trials)."""
         owner = []
@@ -1014,6 +1028,7 @@ def fit_stopping_model(
     pre_slope_anchor="change_point",
     group_gradient=True,
     start_fit=None,
+    profile=None,
 ):
     """
     Maximum-likelihood fit of the stopping model to one subject's trials.
@@ -1130,6 +1145,19 @@ def fit_stopping_model(
         Parameters are matched by name; any the earlier fit lacks (e.g.
         ``slope_pre``) keep the default start, and ``bound_scale_post``
         defaults to that group's ``bound_scale``. Ignored when ``x0`` is given.
+    profile : dict or None
+        Profile-likelihood constraint: one free parameter is held at a value
+        on the transformed scale (log for scales, logit for rates, natural
+        for slopes), optionally relative to another free parameter, and the
+        rest are refit. Keys: ``name``, ``group`` (group value), ``value``,
+        and optionally ``ref_name``, ``ref_group``; the constraint is
+        ``theta[name, group] = value + theta[ref_name, ref_group]``. E.g.
+        ``{'name': 'bound_scale', 'group': 'B3', 'ref_name': 'bound_scale',
+        'ref_group': 'B1', 'value': np.log(1.5)}`` holds the B3 / B1 level
+        ratio at 1.5. A held value may lie outside the parameter's search
+        limits (it is not clipped; ``profile_in_limits`` in the output says
+        whether it did). ``x0``, when given, is the full vector (including
+        the held parameter, whose entry is ignored).
 
     Returns
     -------
@@ -1140,11 +1168,14 @@ def fit_stopping_model(
                           ``log_h_start``, ``knee``, ``late_slope`` for the knee form)
                           and ``log_g_k<knot>`` (guess-rate time course)
         ``nll``         : float, negative log-likelihood (without the penalty)
+        ``objective``   : float, ``nll`` plus the smoothing penalty (what is minimized)
         ``n_trials``    : int
-        ``n_params``    : int, number of free parameters
+        ``n_params``    : int, number of free parameters (a profiled one excluded)
         ``success``     : bool
         ``message``     : str
         ``theta``       : array, transformed-scale optimum
+        ``profile_in_limits`` : bool, only with ``profile``: the held value
+                          is within that parameter's search limits
     """
     if data_table["choice"].isna().any():
         raise ValueError("fit_stopping_model: rows with missing choice; select trials first.")
@@ -1284,21 +1315,54 @@ def fit_stopping_model(
         return nll_all + pen, grad
 
     use_groups = bool(group_gradient and G > 1 and np.any(owner >= 0))
+    bounds = lay.limits()
+    expand, reduce_grad = (lambda t: t), (lambda g: g)
+    if profile is not None:
+        # Eliminate the held parameter: theta[i_fix] = value (+ theta[i_ref]); its gradient flows to i_ref.
+        gv = list(group_values)
+        i_fix = lay.index_of(profile["name"], gv.index(profile["group"]))
+        i_ref = lay.index_of(profile["ref_name"], gv.index(profile["ref_group"])) if profile.get("ref_name") else None
+        if i_ref == i_fix:
+            raise ValueError("profile: the reference is the held parameter itself.")
+        value = float(profile["value"])
+
+        def expand(free):
+            full = np.insert(free, i_fix, 0.0)
+            full[i_fix] = value + (full[i_ref] if i_ref is not None else 0.0)
+            return full
+
+        def reduce_grad(g):
+            out = np.delete(g, i_fix)
+            if i_ref is not None:
+                out[i_ref - int(i_ref > i_fix)] += g[i_fix]
+            return out
+
+        fix_limits = bounds[i_fix]
+        bounds = bounds[:i_fix] + bounds[i_fix + 1 :]
+        x0s = [np.delete(x, i_fix) for x in x0s]
+
+    def objective_free(t):
+        if use_groups:
+            f, g = objective_and_gradient(expand(t))
+            return f, reduce_grad(g)
+        return objective(expand(t))[0]
+
     res = min(
         (
             scipy.optimize.minimize(
-                objective_and_gradient if use_groups else (lambda t: objective(t)[0]),
+                objective_free,
                 x,
                 method="L-BFGS-B",
                 jac=use_groups,
-                bounds=lay.limits(),
+                bounds=bounds,
                 options={"maxfun": max_evals, "maxiter": max_evals},
             )
             for x in x0s
         ),
         key=lambda r: r.fun,
     )
-    p = lay.unpack(res.x)
+    theta_hat = expand(res.x)
+    p = lay.unpack(theta_hat)
 
     slope_cols = [
         name
@@ -1341,14 +1405,20 @@ def fit_stopping_model(
             else np.broadcast_to(p["log_h"], (lay.n_shapes, len(knots)))
         )
         table[shape_cols] = pd.DataFrame(shapes[si], columns=shape_cols)
+    obj, nll = objective(theta_hat)
+    extra = {}
+    if profile is not None:
+        extra["profile_in_limits"] = bool(fix_limits[0] <= theta_hat[i_fix] <= fix_limits[1])
     return {
+        **extra,
         "params": table,
-        "nll": float(objective(res.x)[1]),
+        "nll": float(nll),
+        "objective": float(obj),
         "n_trials": len(lens),
         "n_params": len(res.x),
         "success": bool(res.success),
         "message": str(res.message),
-        "theta": res.x,
+        "theta": theta_hat,
     }
 
 
@@ -1691,13 +1761,13 @@ def fit_stopping_models(data_table, max_workers=None, subject_kwargs=None, **kwa
         earlier fit.
     **kwargs
         Passed to fit_stopping_model (group_col, post_params, time_course,
-        shared_params, knots, anchor, ndt_values, fixed, smooth_penalty, n_quad, wall).
+        shared_params, knots, anchor, ndt_values, fixed, smooth_penalty, n_quad, wall, profile).
 
     Returns
     -------
     pd.DataFrame, one row per (subject, group): ``subject_index`` plus
     fit_stopping_model's ``params`` columns, and per-subject ``nll``,
-    ``n_params``, ``success``, ``error`` (message if the fit raised; such
+    ``objective``, ``n_params``, ``success``, ``error`` (message if the fit raised; such
     subjects have NaN parameters and are never dropped).
     """
     subject_kwargs = subject_kwargs or {}
@@ -1717,8 +1787,9 @@ def fit_stopping_models(data_table, max_workers=None, subject_kwargs=None, **kwa
             continue
         t = fit["params"].copy()
         t.insert(0, "subject_index", subject)
-        t["nll"], t["n_params"], t["success"], t["message"], t["error"] = (
+        t["nll"], t["objective"], t["n_params"], t["success"], t["message"], t["error"] = (
             fit["nll"],
+            fit["objective"],
             fit["n_params"],
             fit["success"],
             fit["message"],
