@@ -36,6 +36,17 @@ def test_unreached_bound_times_out_with_no_coins():
     assert m[0, 0, 0] == 0 and m[0, 0, 1] == 50
 
 
+def test_reward_switch_pays_by_the_last_shown_position():
+    # Bound reached at position 3; with NDT 1 the last shown position is 4 (RT 5). A switch at
+    # position 4 pays the post-switch coins, at 5 the pre-switch ones; errors lose the same way.
+    rule = {"coins_gained": 1, "coins_lost": 1, "steps_lost": 15, "coins_gained_post": 3, "coins_lost_post": 3}
+    kw = {"bounds": [0.25], "step_std": 1e-9, "ndt_probs": [1.0], "rules": [rule], "num_trials": 100}
+    for mean, switch, coins in [(0.1, 4, 3), (0.1, 5, 1), (-0.1, 4, -3), (-0.1, 5, -1)]:
+        m = get_reward_moments(mean, rng=np.random.default_rng(0), switch_position=switch, **kw)
+        assert m[0, 0, 0] == coins
+        assert m[0, 0, 1] == 5 + 15 * (coins < 0)
+
+
 def test_bound_sequence_follows_a_change_in_the_step_mean():
     # Mean 0.1 for steps 1-4 and 0.5 after; a bound of 10 until position 5 and 0.6 after: the
     # walk is at 0.4 at position 4 and 0.9 at position 5, where the bound is reached.

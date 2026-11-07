@@ -19,7 +19,10 @@ response comes NDT steps later (NDT drawn from ``ndt_probs``, limited so the tri
 fits in ``max_steps``), the trial costs RT = j + NDT + 1 steps (including the
 trial-start step), and a trial that never reaches the bound ends at ``max_steps``
 with no choice and no coins. A correct choice earns ``coins_gained``; an error loses
-``coins_lost`` coins and costs ``steps_lost`` more steps. The bound walls of the task
+``coins_lost`` coins and costs ``steps_lost`` more steps. With a reward switch (RC
+task, ``switch_position``), a response shown at or after the switch earns the rule's
+post-switch coins instead; RT is then the whole cost of a trial, as in the task (its
+steps_count grows by RT + steps_lost per trial). The bound walls of the task
 (+/-0.75 in the online task) are ignored, as in Figures 4 and 5.
 
 Every policy is applied to the same simulated walks, so differences between policies
@@ -75,6 +78,7 @@ def get_reward_moments(
     num_trials: int = 200_000,
     max_steps: int = 50,
     rng=None,
+    switch_position: int | None = None,
 ) -> np.ndarray:
     """
     Per-trial coin and step moments of bound policies, by simulation (ideal participant).
@@ -92,12 +96,17 @@ def get_reward_moments(
         Probabilities of a non-decision time of 1, 2, ... steps.
     rules : sequence of dict
         Reward rules (keys ``coins_gained``, ``coins_lost``, ``steps_lost``, as in
-        pigeon.simulation.BLOCK_DEFAULTS); all are scored on the same trials.
+        pigeon.simulation.BLOCK_DEFAULTS; with ``switch_position``, also
+        ``coins_gained_post`` and ``coins_lost_post``); all are scored on the same trials.
     num_trials : int
         Simulated trials, shared by all policies and rules.
     max_steps : int
         Trial length (steps); a trial still running ends with no choice.
     rng : np.random.Generator or None
+    switch_position : int or None
+        A reward switch (RC task): a response whose last shown position (RT - 1 =
+        position at the bound + NDT) is at or after ``switch_position`` earns the rule's
+        ``_post`` coins. None = no switch.
 
     Returns
     -------
@@ -129,8 +138,11 @@ def get_reward_moments(
         rt = np.where(hit, np.minimum(pos + ndt + 1, max_steps), max_steps)
         correct = hit & right[rows, pos - 1]
         error = hit & ~correct
+        post = np.zeros(num_trials, bool) if switch_position is None else hit & (pos + ndt >= switch_position)
         for ri, r in enumerate(rules):
-            c = r["coins_gained"] * correct - r["coins_lost"] * error
+            gain = np.where(post, r.get("coins_gained_post", r["coins_gained"]), r["coins_gained"])
+            loss = np.where(post, r.get("coins_lost_post", r["coins_lost"]), r["coins_lost"])
+            c = gain * correct - loss * error
             t = rt + r["steps_lost"] * error
             out[ri, pi] = c.mean(), t.mean(), (c * c).mean(), (c * t).mean(), (t * t.astype(float)).mean()
     return out
