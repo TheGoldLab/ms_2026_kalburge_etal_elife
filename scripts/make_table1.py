@@ -3,11 +3,11 @@
 One row per block: the cohort (with the code's task name), the participants
 who started and who finished every block, the step mean and SD, the reward
 rule (coins per correct choice, coins and steps lost per error), steps per
-block, step duration, and the bonus rule.
+block, and step duration.
 
 Sources: the deployed settings were reconstructed from the raw data's tc_*
-and ssc_step_* columns (task/OL-MX-PD/readme.md for cohorts 1, 2 and 4; the
-MXSC files' tc_* columns for cohort 3; every file in a cohort agrees). The
+and ssc_step_* columns (task/OL-MX-PD/readme.md for cohorts 1-3; the RC and
+MXSC files' tc_* columns for cohorts 4 and 5; every file in a cohort agrees). The
 reward rules are checked against pigeon.simulation.BLOCK_DEFAULTS /
 BLOCK_DEFAULTS_PD, which the analyses use. Step durations are UPDATE_INTERVAL
 (200 ms) and PREDEFINED_UPDATE_INTERVAL (100 ms, PD) in the task code. Every
@@ -30,7 +30,8 @@ from pigeon.simulation import BLOCK_DEFAULTS, BLOCK_DEFAULTS_PD
 OUT_FILE = FIGURES_DIR / "Table01.xlsx"
 
 # (cohort, task code, description, step duration in ms, rows); each row is
-# (block, step mean, step SD, coins gained, coins lost, steps lost, steps per block, bonus).
+# (block, step mean, step SD, coins gained, coins lost, steps lost, steps per block).
+_MIX = "±0.05 or ±0.15 ᵃ"
 _PEN = [(1, 0, 0), (1, 4, 0), (1, 0, 30)]  # no penalty, coin penalty, step penalty
 COHORTS = [
     (
@@ -39,15 +40,8 @@ COHORTS = [
         "Blocked SNR",
         200,
         [
-            (b, m, 0.15, *_PEN[(b - 1) % 3], 600, f"{t} coins")
-            for b, m, t in [
-                (1, "±0.05", 125),
-                (2, "±0.05", 23),
-                (3, "±0.05", 30),
-                (4, "±0.15", 170),
-                (5, "±0.15", 115),
-                (6, "±0.15", 105),
-            ]
+            (b, m, 0.15, *_PEN[(b - 1) % 3], 600)
+            for b, m in [(1, "±0.05"), (2, "±0.05"), (3, "±0.05"), (4, "±0.15"), (5, "±0.15"), (6, "±0.15")]
         ],
     ),
     (
@@ -56,55 +50,58 @@ COHORTS = [
         "Mixed SNR",
         200,
         [
-            (b, m, 0.15, *_PEN[(b - 1) % 3], 600, f"{t} coins")
-            for b, m, t in [
-                (1, "±0.05 or ±0.15 ᵃ", 150),
-                (2, "±0.05 or ±0.15 ᵃ", 45),
-                (3, "±0.05 or ±0.15 ᵃ", 50),
-                (4, "±0.10", 150),
-                (5, "±0.10", 70),
-                (6, "±0.10", 65),
-            ]
+            (b, m, 0.15, *_PEN[(b - 1) % 3], 600)
+            for b, m in [(1, _MIX), (2, _MIX), (3, _MIX), (4, "±0.10"), (5, "±0.10"), (6, "±0.10")]
         ],
     ),
     (
         3,
-        "MXSC",
-        "Change point",
-        200,
+        "PD",
+        "Predefined bound ᵇ",
+        100,
         [
-            (1, "±0.01", 0.05, 1, 1, 0, 1000, "100 coins"),
-            (2, "±0.03", 0.05, 1, 1, 0, 1000, "100 coins"),
-            (3, "±0.01 → ±0.03 ᵇ", 0.05, 1, 1, 0, 1000, "100 coins"),
-            (4, "±0.03 → ±0.01 ᵇ", 0.05, 1, 1, 0, 1000, "100 coins"),
+            (b, m, 0.15, *_PEN[(b - 1) % 3], 800)
+            for b, m in [(1, "±0.05"), (2, "±0.05"), (3, "±0.05"), (4, "±0.15"), (5, "±0.15"), (6, "±0.15")]
         ],
     ),
     (
         4,
-        "PD",
-        "Predefined bound ᶜ",
-        100,
+        "RC",
+        "Reward change point ᶜ",
+        200,
         [
-            (b, m, 0.15, *_PEN[(b - 1) % 3], 800, f"bound {r}")
-            for b, m, r in [
-                (1, "±0.05", "0–0.0025"),
-                (2, "±0.05", "0.40–0.60"),
-                (3, "±0.05", "0.265–0.375"),
-                (4, "±0.15", "0–0.01"),
-                (5, "±0.15", "0.13–0.20"),
-                (6, "±0.15", "0.19–0.255"),
-            ]
+            (1, "±0.01", 0.05, 1, 1, 15, 1000),
+            (2, "±0.01", 0.05, 3, 3, 15, 1000),
+            (3, "±0.01", 0.05, "1 → 3 ᵈ", "1 → 3 ᵈ", 15, 1000),
+            (4, "±0.01", 0.05, "3 → 1 ᵈ", "3 → 1 ᵈ", 15, 1000),
+        ],
+    ),
+    (
+        5,
+        "MXSC",
+        "SNR change point",
+        200,
+        [
+            (1, "±0.01", 0.05, 1, 1, 0, 1000),
+            (2, "±0.03", 0.05, 1, 1, 0, 1000),
+            (3, "±0.01 → ±0.03 ᵉ", 0.05, 1, 1, 0, 1000),
+            (4, "±0.03 → ±0.01 ᵉ", 0.05, 1, 1, 0, 1000),
         ],
     ),
 ]
 FOOTNOTES = [
-    (
-        "Every trial cost 1 step to start. A bonus was paid for each block in which the participant reached the "
-        "target number of coins (cohort 4: set a bound in the given range)."
-    ),
+    "Every trial cost 1 step to start.",
     "ᵃ Each trial's step mean was drawn at random from the two values.",
-    "ᵇ The step mean changed within each trial, at a change point that varied from trial to trial.",
-    "ᶜ Participants set the bound before each trial; the trial ended when the pigeon reached it.",
+    "ᵇ Participants set the bound before each trial; the trial ended when the pigeon reached it.",
+    (
+        "ᶜ Blocks 1 and 2 came first, in random order, then blocks 3 and 4, in random order "
+        "(numbered here by reward schedule)."
+    ),
+    (
+        "ᵈ The coins gained per correct choice and lost per error changed together within each trial, at a step "
+        "set to the participant's median RT in blocks 1 and 2."
+    ),
+    "ᵉ The step mean changed within each trial, at a change point that varied from trial to trial.",
 ]
 HEADER = [
     "Cohort",
@@ -118,17 +115,16 @@ HEADER = [
     "Steps lost per error",
     "Steps per block",
     "Step duration (ms)",
-    "Bonus target",
 ]
 
 
 def _check_rules():
     """The reward rules above match the ones the analyses use."""
     for cohort, task, _, _, rows in COHORTS:
-        if task == "MXSC":
+        if task in ("MXSC", "RC"):
             continue
         defaults = BLOCK_DEFAULTS_PD if task == "PD" else BLOCK_DEFAULTS
-        for block, _, _, gained, lost, steps_lost, steps, _ in rows:
+        for block, _, _, gained, lost, steps_lost, steps in rows:
             d = defaults[block]
             assert (gained, lost, steps_lost, steps) == (
                 d["coins_gained"],
@@ -138,11 +134,11 @@ def _check_rules():
             ), (cohort, block)
 
 
-def get_cohort_counts(task, last_block):
-    """Participants with any data, and those with trials in the last block."""
+def get_cohort_counts(task, n_blocks):
+    """Participants with any data, and those with trials in every block (RC presents blocks in random order)."""
     d = get_data_table(task_type=task, combine_snr=False)
     n_started = d["subject_index"].nunique()
-    n_finished = d.loc[d["block_index"] == last_block, "subject_index"].nunique()
+    n_finished = int((d.groupby("subject_index")["block_index"].nunique() == n_blocks).sum())
     return n_started, n_finished
 
 
@@ -162,7 +158,7 @@ def write_table(counts, out_file=OUT_FILE):
         cell.border = Border(top=thin, bottom=thin)
     for cohort, task, desc, step_ms, rows in COHORTS:
         first = ws.max_row + 1
-        for block, mean, sd, gained, lost, steps_lost, steps, bonus in rows:
+        for block, mean, sd, gained, lost, steps_lost, steps in rows:
             ws.append(
                 [
                     cohort,
@@ -176,7 +172,6 @@ def write_table(counts, out_file=OUT_FILE):
                     steps_lost,
                     steps,
                     step_ms,
-                    bonus,
                 ]
             )
         last = ws.max_row
@@ -193,19 +188,19 @@ def write_table(counts, out_file=OUT_FILE):
         ws.merge_cells(start_row=ws.max_row, end_row=ws.max_row, start_column=1, end_column=len(HEADER))
         ws.cell(ws.max_row, 1).alignment = Alignment(wrap_text=True, vertical="top")
         ws.row_dimensions[ws.max_row].height = 30
-    widths = [8, 22, 12, 7, 18, 8, 10, 10, 10, 10, 10, 16]
+    widths = [7, 15, 10, 6, 17, 7, 9, 9, 9, 8, 9]
     for i, w in enumerate(widths, start=1):
         ws.column_dimensions[get_column_letter(i)].width = w
-    ws.row_dimensions[2].height = 32
+    ws.row_dimensions[2].height = 46  # three-line headers
     out_file.parent.mkdir(parents=True, exist_ok=True)
     wb.save(out_file)
 
 
 def main():
     _check_rules()
-    counts = {task: get_cohort_counts(task, max(r[0] for r in rows)) for _, task, _, _, rows in COHORTS}
+    counts = {task: get_cohort_counts(task, len(rows)) for _, task, _, _, rows in COHORTS}
     for task, (n_started, n_finished) in counts.items():
-        print(f"{task}: {n_started} participants with data, {n_finished} with the last block")
+        print(f"{task}: {n_started} participants with data, {n_finished} with every block")
     write_table(counts)
     print(f"Saved {OUT_FILE}")
     print(pd.DataFrame([r for *_, rows in COHORTS for r in rows]).to_string(header=False, index=False))
