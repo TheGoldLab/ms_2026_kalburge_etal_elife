@@ -30,8 +30,8 @@ from pigeon.stopping import (
     get_commit_sources,
     get_commit_type_probabilities,
     get_guess_share,
-    get_plateau_at_limit,
-    get_plateau_edge_fit,
+    get_pivot_at_limit,
+    get_pivot_edge_fit,
     simulate_stopping_data_table,
     simulate_stopping_trials,
     stopping_model_nll,
@@ -431,16 +431,16 @@ def test_commit_type_probabilities_are_calibrated():
     assert pg[ok & is_guess].mean() > pg[ok & ~is_guess].mean() + 0.3
 
 
-def test_plateau_at_limit_flags_both_limits():
-    """Plateaus at or within 2% of either fit limit are flagged; NaN is not."""
+def test_pivot_at_limit_flags_both_limits():
+    """Pivot bounds at or within 2% of either fit limit are flagged; NaN is not."""
     f = pd.DataFrame({"bound_scale": [0.002, 0.00203, 0.05, 1.5, 1.97, 2.0, np.nan]})
-    assert get_plateau_at_limit(f).tolist() == [True, True, False, False, True, True, False]
+    assert get_pivot_at_limit(f).tolist() == [True, True, False, False, True, True, False]
 
 
-def test_plateau_edge_fit():
+def test_pivot_edge_fit():
     """
-    Edge fits are plateaus at a fit limit, or above the screen edge (0.75) with mostly guessed commits; a plateau
-    above the edge with mostly bound commits is kept; NaN is not an edge fit. Without guess shares, a plateau above
+    Edge fits are pivot bounds at a fit limit, or above the screen edge (0.75) with mostly guessed commits; a pivot bound
+    above the edge with mostly bound commits is kept; NaN is not an edge fit. Without guess shares, a pivot bound above
     the edge raises.
     """
     f = pd.DataFrame(
@@ -449,11 +449,11 @@ def test_plateau_edge_fit():
             "guess_share": [0.9, 0.9, 0.9, 0.9, 0.1, 0.1, np.nan],
         }
     )
-    assert get_plateau_edge_fit(f).tolist() == [True, False, False, True, False, True, False]
-    assert get_plateau_edge_fit(f, edge_max=0.8).tolist() == [True, False, False, False, False, True, False]
+    assert get_pivot_edge_fit(f).tolist() == [True, False, False, True, False, True, False]
+    assert get_pivot_edge_fit(f, edge_max=0.8).tolist() == [True, False, False, False, False, True, False]
     with pytest.raises(ValueError, match="guess_share"):
-        get_plateau_edge_fit(f.drop(columns="guess_share"))
-    assert not get_plateau_edge_fit(f.drop(columns="guess_share").iloc[[1, 2]]).any()  # nothing above the edge
+        get_pivot_edge_fit(f.drop(columns="guess_share"))
+    assert not get_pivot_edge_fit(f.drop(columns="guess_share").iloc[[1, 2]]).any()  # nothing above the edge
 
 
 def test_guess_share_separates_guessers_from_bound_crossers():
@@ -570,7 +570,7 @@ def test_fit_with_fixed_shape_noise_and_ndt():
 def test_warm_start_from_an_earlier_fit():
     """
     A warm start from a fit's own rows begins at that fit and keeps it; one from a nested fit (no post-change
-    plateau, shapes per pair) reaches the multi-start fit of the larger model.
+    pivot bound, shapes per pair) reaches the multi-start fit of the larger model.
     """
     d = pd.concat(
         [

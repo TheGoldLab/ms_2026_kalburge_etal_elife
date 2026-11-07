@@ -317,14 +317,14 @@ def get_commit_sources(sim_table):
     return pd.Series(src, index=t.index, name="source")
 
 
-def get_plateau_at_limit(fits, rtol=0.02):
+def get_pivot_at_limit(fits, rtol=0.02):
     """
-    Flag fits whose bound plateau sits at a fit limit (no evidence-based stopping).
+    Flag fits whose pivot bound sits at a fit limit (no evidence-based stopping).
 
     ``bound_scale`` is bounded to [0.002, 2.0] during fitting. At the upper
     limit the bound is never what triggers a commit (the subject responds
     essentially at random: high guess and lapse rates); at the lower limit
-    any movement triggers one. Either way the plateau is not a bound
+    any movement triggers one. Either way the pivot bound is not a bound
     estimate, and figures exclude these subject-blocks from statistics (with
     counts reported).
 
@@ -337,16 +337,16 @@ def get_plateau_at_limit(fits, rtol=0.02):
 
     Returns
     -------
-    pd.Series of bool (index of fits); NaN plateaus are False.
+    pd.Series of bool (index of fits); NaN pivot bounds are False.
     """
     lo, hi = np.exp(_LOG_POS_LIMITS)
     b = fits["bound_scale"]
     return (b <= lo * (1 + rtol)) | (b >= hi * (1 - rtol))
 
 
-# The pigeon cannot pass the screen edge, so a plateau above it is reached only by sensory noise or not at all.
-PLATEAU_EDGE_MAX = WALL
-# A plateau above the screen edge is an edge fit only if most of the block's commits were guesses (see get_guess_share).
+# The pigeon cannot pass the screen edge, so a pivot bound above it is reached only by sensory noise or not at all.
+PIVOT_EDGE_MAX = WALL
+# A pivot bound above the screen edge is an edge fit only if most of the block's commits were guesses (see get_guess_share).
 MAX_GUESS_SHARE = 0.5
 
 
@@ -381,17 +381,17 @@ def get_guess_share(data_table, fits, group_col="condition", **kwargs):
     return d.groupby(["subject_index", group_col])["guess_share"].mean().rename_axis(["subject_index", "group"])
 
 
-def get_plateau_edge_fit(fits, edge_max=PLATEAU_EDGE_MAX, rtol=0.02, max_guess_share=MAX_GUESS_SHARE):
+def get_pivot_edge_fit(fits, edge_max=PIVOT_EDGE_MAX, rtol=0.02, max_guess_share=MAX_GUESS_SHARE):
     """
     Flag edge fits: subject-blocks whose choices do not come from bound crossings.
 
-    Two cases. (1) The plateau sits at a fit limit (get_plateau_at_limit): the bound
-    is not identified. (2) The plateau is above the screen edge (``edge_max``) and most
+    Two cases. (1) The pivot bound sits at a fit limit (get_pivot_at_limit): the bound
+    is not identified. (2) The pivot bound is above the screen edge (``edge_max``) and most
     of the block's commits were guesses (``guess_share`` > ``max_guess_share``; see
     get_guess_share), so the subject responded without waiting for the bound. A
-    plateau above the edge whose commits are mostly bound crossings is NOT an edge
+    pivot bound above the edge whose commits are mostly bound crossings is NOT an edge
     fit: the subject waited for the evidence, and the screen edge cut the bound off
-    (responses often come when the pigeon reaches the edge); its plateau is a
+    (responses often come when the pigeon reaches the edge); its pivot bound is a
     censored value. Figures draw edge fits at the panel edge and leave them out of
     statistics (with counts reported). One rule for Figures 3-5 and 8's penalty
     blocks; the change-point figures (6, 7, 8D-E) exclude no fits.
@@ -400,25 +400,25 @@ def get_plateau_edge_fit(fits, edge_max=PLATEAU_EDGE_MAX, rtol=0.02, max_guess_s
     ----------
     fits : pd.DataFrame
         Output of fit_stopping_models (``bound_scale``), with a ``guess_share``
-        column (scripts/add_guess_share.py) wherever a plateau is above ``edge_max``
+        column (scripts/add_guess_share.py) wherever a pivot bound is above ``edge_max``
         and below the upper fit limit.
     edge_max : float
         Screen edge (default WALL).
     rtol : float
-        Passed to get_plateau_at_limit.
+        Passed to get_pivot_at_limit.
     max_guess_share : float
         Above the edge, an edge fit has a guess share above this.
 
     Returns
     -------
-    pd.Series of bool (index of fits); NaN plateaus are False.
+    pd.Series of bool (index of fits); NaN pivot bounds are False.
     """
-    l_limit = get_plateau_at_limit(fits, rtol=rtol)
+    l_limit = get_pivot_at_limit(fits, rtol=rtol)
     l_above = (fits["bound_scale"] > edge_max) & ~l_limit
     if l_above.any():
         if "guess_share" not in fits or fits.loc[l_above, "guess_share"].isna().any():
             raise ValueError(
-                "plateaus above the screen edge need a guess_share column (run scripts/add_guess_share.py)."
+                "pivot bounds above the screen edge need a guess_share column (run scripts/add_guess_share.py)."
             )
         l_above &= fits["guess_share"] > max_guess_share
     return l_limit | l_above
@@ -1047,7 +1047,7 @@ def fit_stopping_model(
         optionally 'slope' (POST_SLOPE): a per-group ``slope_post``, the extra
         change in log theta per step from the change point on, on top of the
         time course (same limits and penalty as ``late_slope``; 0 = the
-        plateau-only post-change model), and optionally 'pre_slope'
+        pivot-bound-only post-change model), and optionally 'pre_slope'
         (PRE_SLOPE): a per-group ``slope_pre``, the change in log theta per
         step before the change point (same limits and penalty; anchored at the
         change point or at step 1, or a ramp, see ``pre_slope_anchor``), and

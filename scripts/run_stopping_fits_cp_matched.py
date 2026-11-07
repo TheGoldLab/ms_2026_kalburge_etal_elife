@@ -9,11 +9,11 @@ takes the difference per subject:
     LowHigh anticipation = slope_pre(B3) - slope_pre(B1)
     HighLow anticipation = slope_pre(B4) - slope_pre(B2)
 
-Two stages. Stage 1 is the cp_plateau_pair fit (run_stopping_fits_cp.py):
-one knee-form time course per block pair, per-block plateau, CV and rates,
-and a post-change-point plateau in blocks 3 and 4. Stage 2 (this script)
+Two stages. Stage 1 is the cp_pivot_pair fit (run_stopping_fits_cp.py):
+one knee-form time course per block pair, per-block pivot bound, CV and rates,
+and a post-change-point pivot bound in blocks 3 and 4. Stage 2 (this script)
 holds the shape, CV, rates, sensory noise and NDT fixed and frees, in every
-block, the pre-change plateau, the post-change plateau and a pre-change tilt
+block, the pre-change pivot bound, the post-change pivot bound and a pre-change tilt
 of log theta, ``slope_pre * (j - change_point)`` at steps j before the
 change point (pigeon.stopping, ``pre_slope_anchor='change_point'``; slopes
 unpenalized). ``bound_scale`` is then the pre-change bound at the change
@@ -31,11 +31,11 @@ The same analysis runs on the reward-change (RC) task with ``--task RC``: one
 SNR throughout, the reward switches at the change point (blocks 1/2 fixed
 low/high reward, 3/4 rising/falling), so ``bound_scale`` in the fixed vs. the
 change block also gives the pre-change level. It reads
-stopping_fits_rc_plateau_pair.pkl and writes stopping_fits_rc_matched.pkl.
+stopping_fits_rc_pivot_pair.pkl and writes stopping_fits_rc_matched.pkl.
 
 Writes data/processed/stopping_fits_cp_matched.pkl (one row per subject x
 block), for the archived Figure06_cpSummary (RC: stopping_fits_rc_matched.pkl, for
-Figure07_rcSummary). Run from the project root (about a minute):
+Figure06_rcSummary). Run from the project root (about a minute):
 
     uv run python scripts/run_stopping_fits_cp_matched.py [--task RC] > data/processed/stopping_fits_cp_matched.log 2>&1
 
@@ -93,7 +93,7 @@ def main(task="MXSC", data_dir=RAW_DATA_DIR, out_dir=OUT_DIR):
     n_blocks = d.groupby("subject_index")["block_index"].nunique()
     d = d[d["subject_index"].isin(n_blocks.index[n_blocks == len(BLOCKS)])].copy()
     d["pair"] = np.where(d["block_index"].isin([1, 3]), "low", "high")
-    base_file = Path(out_dir) / f"stopping_fits_{prefix}_plateau_pair.pkl"
+    base_file = Path(out_dir) / f"stopping_fits_{prefix}_pivot_pair.pkl"
     base = pd.read_pickle(base_file)
     missing = set(d["subject_index"]) - set(base["subject_index"])
     if missing:

@@ -1,7 +1,7 @@
 """Power, trial counts and coins for the RC (reward change) task under one cost scheme.
 
 Synthetic participants are MXSC participants' block-1 stopping-model fits (low SNR, fixed
-reward; stage 1 of Figure 6, ``stopping_fits_cp_plateau_pair.pkl``; edge fits left out of the
+reward; stage 1 of Figure 7, ``stopping_fits_cp_pivot_pair.pkl``; edge fits left out of the
 pool), drawn with replacement into cohorts. Each runs the four 1000-step RC blocks at the RC
 difficulty (step mean 0.01, SD 0.05):
 
@@ -26,9 +26,9 @@ Task rules as in task/RC: the switch step cp is the participant's median RT over
 error; a trial with no commit by step 50 times out (50 steps, no choice, no coins); a response
 earns the coins in force at its last shown position (index RT - 1).
 
-Analysis = stage 2 of Figure 6 (run_stopping_fits_cp_matched.py): CV, guess, lapse and
+Analysis = stage 2 of Figure 7 (run_stopping_fits_cp_matched.py): CV, guess, lapse and
 anticipation rates, sensory noise, NDT and the bound's shape fixed at their TRUE values (so the
-power is an upper bound); free per block: the pre-switch plateau, the post-switch plateau and
+power is an upper bound); free per block: the pre-switch pivot bound, the post-switch pivot bound and
 the pre-switch tilt; the fixed blocks get the switch step as a pseudo change point; trials 1-9
 are dropped. Per participant, change block minus matched fixed block (LH - F1, HL - F3):
 
@@ -37,7 +37,7 @@ are dropped. Per participant, change block minus matched fixed block (LH - F1, H
     step  = log(bound_scale_post / bound_scale)
 
 Each effect is tested across the cohort's participants (Wilcoxon signed-rank, two-sided);
-participants with a plateau at a fit limit or above the screen edge in any block are left out
+participants with a pivot bound at a fit limit or above the screen edge in any block are left out
 and counted.
 
 Writes data/processed/rc_power_s<start>_e<error>.pkl (one row per cohort and alpha: medians and
@@ -61,9 +61,9 @@ from pigeon.ideal_observer import MAX_STEPS, RC_STEP_MEAN, RC_STEP_STD, get_opti
 from pigeon.incentives import score_rc_trials
 from pigeon.stopping import (
     KNEE_PARAMS,
-    PLATEAU_EDGE_MAX,
+    PIVOT_EDGE_MAX,
     fit_stopping_models,
-    get_plateau_at_limit,
+    get_pivot_at_limit,
     simulate_stopping_trials,
 )
 
@@ -82,14 +82,14 @@ def log(msg):
 
 
 def _at_limit_or_above_edge(fits):
-    # The rule these simulations were run with (rc_power_*.pkl); pigeon.stopping.get_plateau_edge_fit has since
-    # kept plateaus above the edge whose commits are mostly bound crossings, and Figure 7 excludes no fits.
-    return get_plateau_at_limit(fits) | (fits["bound_scale"] > PLATEAU_EDGE_MAX)
+    # The rule these simulations were run with (rc_power_*.pkl); pigeon.stopping.get_pivot_edge_fit has since
+    # kept pivot bounds above the edge whose commits are mostly bound crossings, and Figure 6 excludes no fits.
+    return get_pivot_at_limit(fits) | (fits["bound_scale"] > PIVOT_EDGE_MAX)
 
 
 def load_pool():
     """MXSC block-1 stage-1 fits that converged and are not edge fits."""
-    f = pd.read_pickle(DATA_DIR / "stopping_fits_cp_plateau_pair.pkl")
+    f = pd.read_pickle(DATA_DIR / "stopping_fits_cp_pivot_pair.pkl")
     b1 = f[(f["group"] == "B1") & f["success"].astype(bool)]
     return b1[~_at_limit_or_above_edge(b1)].reset_index(drop=True)
 

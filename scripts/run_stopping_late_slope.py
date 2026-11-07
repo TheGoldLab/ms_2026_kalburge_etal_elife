@@ -4,7 +4,7 @@ For every subject and condition (OL raw blocks 1-6; MX blocks 1-3 split by
 SNR), fits the stopping model to that condition's trials alone with the
 subject's start height, time of transition, sensory noise and NDT distribution fixed
 at their main fit (data/processed/stopping_fits_main.pkl). Free: the
-condition's plateau, bound CV, guess, lapse and anticipation rates, and the
+condition's pivot bound, bound CV, guess, lapse and anticipation rates, and the
 slope of the bound after the transition (late_slope). The null model is the same
 with late_slope fixed at 0 (bound flat after the transition). No smoothing penalty,
 so 2 * (nll_null - nll_alt) is a likelihood-ratio statistic (chi-square, 1 df).

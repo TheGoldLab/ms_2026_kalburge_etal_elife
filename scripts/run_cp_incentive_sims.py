@@ -2,20 +2,20 @@
 
 For each subject and change-point block (B3 LowHigh, B4 HighLow), simulates the
 subject's own fitted stopping model (stage 1 of the matched-block analysis:
-cp_plateau_pair, the block's plateau, CV, rates and its pair's knee time
+cp_pivot_pair, the block's pivot bound, CV, rates and its pair's knee time
 course) at the subject's change point, under two manipulations:
 
-- step: the post-change plateau set to ``ratio`` x the pre-change plateau
+- step: the post-change pivot bound set to ``ratio`` x the pre-change pivot bound
   (``RATIOS``); reward rate relative to ratio 1 is the incentive for a step at
-  the change point (Figure 6 E, F).
+  the change point (Figure 7 E, F).
 - slope: an anticipatory tilt of log theta before the change point,
   ``slope * (j - cp / 2)``, which keeps the mean pre-change log bound
-  (``SLOPES``), with the post-change plateau unchanged. Each subject has one
+  (``SLOPES``), with the post-change pivot bound unchanged. Each subject has one
   change point per block, so this is pigeon.stopping's change-point-anchored
-  ``slope_pre`` with the plateau scaled by ``exp(slope * cp / 2)``. Each slope is
+  ``slope_pre`` with the pivot bound scaled by ``exp(slope * cp / 2)``. Each slope is
   also simulated without the SNR change ('base'), so the change-specific
   incentive, (RR_cp(s) - RR_cp(0)) - (RR_base(s) - RR_base(0)), removes the
-  part of the gain that any tilt would bring in a fixed block (Figure 6 A, B).
+  part of the gain that any tilt would bring in a fixed block (Figure 7 A, B).
 
 Reward rate is the task's: +1 coin correct, -1 error, per 1000 steps
 (``1000 * mean(+/-1) / mean(RT)``). All simulations of a subject and block share
@@ -37,7 +37,7 @@ import pandas as pd
 from pigeon.stopping import KNEE_PARAMS, get_stopping_model_trials, simulate_stopping_trials
 
 OUT_DIR = Path("data/processed")
-BASE = "cp_plateau_pair"
+BASE = "cp_pivot_pair"
 # condition: (group, block, pre-change generative mean, post-change generative mean, slope grid)
 DESIGNS = {
     "LowHigh": ("B3", 3, 0.01, 0.03, np.round(np.linspace(-0.1, 0.6, 29), 4)),

@@ -32,7 +32,7 @@ Lint and format the package, scripts and tests only: `uv run ruff check --fix pi
 ## Pipeline
 
 Figures 3–6 rest on a trial-level **stopping model** (`src/pigeon/stopping.py`): a bound that falls
-from a high start to a plateau and then declines slowly, varies from trial to trial, and is
+from a high start to a pivot bound and then declines slowly, varies from trial to trial, and is
 compared with the perceived (noisy) position, plus guesses, anticipations and lapses; the
 non-decision time (1 or 2 steps) is marginalized. Fits take hours, so they run as scripts and
 are cached in `data/processed/` (not tracked by git). Run scripts from the project root, e.g.
@@ -46,9 +46,9 @@ are cached in `data/processed/` (not tracked by git). Run scripts from the proje
 | 3 | `run_stopping_bootstrap.py` (after 1) | `stopping_bootstrap.pkl` | Figs 3S1, 4 |
 | 3 | `run_stopping_late_slope.py` (after 1) | `stopping_late_slope.pkl` | Fig 5S1 |
 | 3 | `run_optimal_collapse.py` (after 1: reads the mean NDT) | `optimal_collapse.pkl` | Fig 5S3 |
-| 4 | `run_stopping_fits_cp.py cp_plateau_pair` | `stopping_fits_cp_plateau_pair.pkl` | step 5 |
-| 5 | `run_stopping_fits_cp_matched.py` (after 4) | `stopping_fits_cp_matched.pkl` | Fig 6 |
-| 5 | `run_cp_incentive_sims.py` (after 4) | `cp_incentive_step.pkl`, `cp_incentive_slope.pkl` | Fig 6 |
+| 4 | `run_stopping_fits_cp.py cp_pivot_pair` | `stopping_fits_cp_pivot_pair.pkl` | step 5 |
+| 5 | `run_stopping_fits_cp_matched.py` (after 4) | `stopping_fits_cp_matched.pkl` | Fig 7 |
+| 5 | `run_cp_incentive_sims.py` (after 4) | `cp_incentive_step.pkl`, `cp_incentive_slope.pkl` | Fig 7 |
 | 5 | `run_reward_incentives.py` (after 1 and 4: reads the mean NDTs) | `reward_incentives.pkl` | Fig 8 |
 
 The bound bias correction (`pigeon.data.apply_bias_corrections`) is archived: no figure uses the
@@ -79,13 +79,16 @@ In `notebooks/figures/` (`Figure` notebooks), `notebooks/explore/` (`Explore_`) 
 | `Figure03S04_stepsBeforeDecision` | Last and penultimate steps before the decision, data vs. model |
 | `Figure03S05_sequentialStructure` | Trial-to-trial variability of the measured bound and post-error change, data vs. model |
 | `Figure03S06_conditionalAccuracy` | Conditional accuracy functions, data vs. model |
-| `Figure04_RRvsBound` | Bound plateau vs. reward rate with the fixed-bound optimum; within-block adaptation |
+| `Figure04_RRvsBound` | Pivot bound vs. reward rate with the fixed-bound optimum; within-block adaptation |
 | `Figure04S01_RRvsBoundPD` | The same for the predefined-bound task |
-| `Figure05_mixedVsBlockedSNR` | Low- vs. high-SNR bound plateaus, blocked vs. mixed SNR, on reward-rate surfaces |
+| `Figure05_mixedVsBlockedSNR` | Low- vs. high-SNR pivot bounds, blocked vs. mixed SNR, on reward-rate surfaces |
 | `Figure05S01_collapseByCondition` | Late bound slope (after the transition) in every condition |
 | `Figure05S02_blockedSNRPD` | Low- vs. high-SNR bounds in the predefined-bound task (Figure 5's top row for PD) |
 | `Figure05S03_optimalCollapse` | Optimal bound over the trial with zero-SNR trials mixed in, and its gain over the best flat bound (data: `scripts/run_optimal_collapse.py`) |
-| `Figure06_scSummary` | SNR-change task: bound course around the switch (step model) vs. ideal observer and own-model best, with level and step reward-rate incentives |
+| `Figure06_rcSummary` | Reward-change task: bound course around the switch (step model) vs. ideal observer and own-model best, with level and step reward-rate incentives |
+| `Figure06S01_rcModels` | Change-point model set (schematics), then the reward-change model comparison, step timing, ramp and collapse slopes |
+| `Figure07_scSummary` | SNR-change task: bound course around the switch (step model) vs. ideal observer and own-model best, with level and step reward-rate incentives |
+| `Figure07S01_scModels` | SNR-change model comparison, step timing, ramp and collapse slopes |
 | `Figure08_rewardRateIncentives` | How many blocks an ideal participant would need to tell each bound policy from the best, with participants' bounds (penalty, mixed-SNR and change-point blocks); a slot for the reward-change task |
 | `Explore_NDT` | How `get_bounds` estimates the NDT |
 | `Explore_boundDefinition` | How `get_bounds` defines the bound at the commit step (peak-step rule) |

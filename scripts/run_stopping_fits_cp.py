@@ -1,12 +1,12 @@
 """Fit the stopping model (pigeon.stopping) to the change-point (MXSC) or reward-change (RC) cohort.
 
 Writes data/processed/stopping_fits_cp_<variant>.pkl (one row per subject x
-block) for the Figure 6 rebuild; with ``--task RC``, stopping_fits_rc_<variant>.pkl
-for Figure 7 (RC blocks numbered as MXSC's: 1/2 fixed low/high reward, 3/4
+block) for the Figure 7 rebuild; with ``--task RC``, stopping_fits_rc_<variant>.pkl
+for Figure 6 (RC blocks numbered as MXSC's: 1/2 fixed low/high reward, 3/4
 rising/falling; see pigeon.data.get_data_table). Every subject with all four blocks is fit
 jointly over them: block 1 (fixed low SNR), block 2 (fixed high SNR), block 3
 (LowHigh change point) and block 4 (HighLow change point). As in the OL/MX
-main model, bound plateau and CV, guess, lapse and anticipation rates are per
+main model, pivot bound and CV, guess, lapse and anticipation rates are per
 block, and the knee-form time course, sensory noise and NDT {1, 2} are shared,
 so the fixed blocks anchor the subject's within-trial collapse and any
 post-change-point term measures change beyond it.
@@ -22,11 +22,11 @@ Run from the project root, detached:
 (log to stopping_fits_rc.log for RC). ``--data-dir`` and ``--out-dir`` re-point the raw and
 processed folders (e.g. to test the pipeline on simulated data).
 
-Variants (default: cp_plateau_pair):
-    cp_plateau_pair   post-change-point plateau (bound_scale_post) in blocks 3 and 4, and one
+Variants (default: cp_pivot_pair):
+    cp_pivot_pair   post-change-point pivot bound (bound_scale_post) in blocks 3 and 4, and one
                       time-course shape per block pair (column 'pair': blocks 1 + 3 start at low
                       SNR or reward, 2 + 4 at high), so each change-point block is measured against its
-                      matched fixed block's shape. Stage 1 of Figure 6
+                      matched fixed block's shape. Stage 1 of Figure 7
                       (scripts/run_stopping_fits_cp_matched.py is stage 2); about 3 h.
     cp_none           no post-change-point parameters and one shape for all four blocks (the
                       bound ignores the change point); a baseline for model comparison.
@@ -47,7 +47,7 @@ OUT_DIR = Path("data/processed")
 FILE_PREFIX = {"MXSC": "cp", "RC": "rc"}
 BLOCKS = [1, 2, 3, 4]
 VARIANTS = {
-    "cp_plateau_pair": {"post_params": ("bound_scale",), "time_course_col": "pair"},
+    "cp_pivot_pair": {"post_params": ("bound_scale",), "time_course_col": "pair"},
     "cp_none": {},
 }
 
@@ -87,7 +87,7 @@ def main(variants, task="MXSC", data_dir=RAW_DATA_DIR, out_dir=OUT_DIR):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("variants", nargs="*", default=["cp_plateau_pair"], choices=list(VARIANTS))
+    parser.add_argument("variants", nargs="*", default=["cp_pivot_pair"], choices=list(VARIANTS))
     parser.add_argument("--task", default="MXSC", choices=list(FILE_PREFIX))
     parser.add_argument("--data-dir", type=Path, default=RAW_DATA_DIR)
     parser.add_argument("--out-dir", type=Path, default=OUT_DIR)

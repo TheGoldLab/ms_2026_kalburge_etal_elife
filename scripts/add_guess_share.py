@@ -1,6 +1,6 @@
 """Add each subject-block's guess share to the stopping-model fit tables used with the edge-fit rule.
 
-pigeon.stopping.get_plateau_edge_fit counts a plateau above the screen edge as an edge
+pigeon.stopping.get_pivot_edge_fit counts a pivot bound above the screen edge as an edge
 fit only when most of that block's commits were guesses (pigeon.stopping.get_guess_share:
 the fitted model's posterior share of guessed commits; wall-censored trials count as
 bound commits). This script computes the share for every subject-group of

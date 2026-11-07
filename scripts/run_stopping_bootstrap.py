@@ -6,7 +6,7 @@ blocks, trial counts, SNRs and step statistics), refits each simulated data
 set with the same defaults (one start, at the generating knee, rather than
 the multi-start search), and saves true vs. fitted parameters. The spread
 of a subject's refits gives a confidence interval on their parameters
-(e.g. the bound plateau), and the agreement between simulated and refit
+(e.g. the pivot bound), and the agreement between simulated and refit
 values shows which parameters can be told apart (e.g. sensory noise, bound
 variability and guessing) at these subjects' own parameter values.
 

@@ -1,23 +1,23 @@
 """Reward-rate incentives for adjusting the bound around a reward change (RC task), per subject.
 
-The RC counterpart of run_cp_incentive_sims.py (Figure 6), for Figure 7. For each
+The RC counterpart of run_cp_incentive_sims.py (Figure 7), for Figure 6. For each
 subject and change block (B3 rising reward, +1/-1 then +3/-3; B4 falling, the
 reverse), simulates the subject's own fitted stopping model for the MATCHED FIXED
-block (stage 1 of the matched-block analysis: stopping_fits_rc_plateau_pair, block
-B1 for rising and B2 for falling, with that block's plateau, CV, rates and its
+block (stage 1 of the matched-block analysis: stopping_fits_rc_pivot_pair, block
+B1 for rising and B2 for falling, with that block's pivot bound, CV, rates and its
 pair's knee time course) in the change block, at the subject's switch step. The
 reference policy is therefore the subject's fixed-block bound, which ignores the
 reward change, matching the figure's measures (change block vs. matched fixed
 block). Three manipulations:
 
-- level: the pre-switch plateau set to ``ratio`` x the reference plateau, the
-  post-switch plateau unchanged (``RATIOS``);
-- step: the post-switch plateau set to ``ratio`` x the reference, the pre-switch
-  plateau unchanged;
+- level: the pre-switch pivot bound set to ``ratio`` x the reference pivot bound, the
+  post-switch pivot bound unchanged (``RATIOS``);
+- step: the post-switch pivot bound set to ``ratio`` x the reference, the pre-switch
+  pivot bound unchanged;
 - slope: an anticipatory tilt of log theta before the switch,
   ``slope * (j - cp / 2)``, which keeps the mean pre-switch log bound
-  (``SLOPES``), with the post-switch plateau unchanged; as in Figure 6 this is
-  pigeon.stopping's change-point-anchored ``slope_pre`` with the plateau scaled by
+  (``SLOPES``), with the post-switch pivot bound unchanged; as in Figure 7 this is
+  pigeon.stopping's change-point-anchored ``slope_pre`` with the pivot bound scaled by
   ``exp(slope * cp / 2)``. Each slope is also simulated with the fixed block's
   reward throughout ('base'), so the change-specific incentive,
   (RR_cp(s) - RR_cp(0)) - (RR_base(s) - RR_base(0)), removes the part of the gain
@@ -52,7 +52,7 @@ from pigeon.path_defaults import RAW_DATA_DIR
 from pigeon.stopping import KNEE_PARAMS, get_stopping_model_trials, simulate_stopping_trials
 
 OUT_DIR = Path("data/processed")
-BASE = "rc_plateau_pair"
+BASE = "rc_pivot_pair"
 LOW, HIGH = (1, 1), (3, 3)
 # condition: (change block, matched fixed block, reward before and after the switch)
 DESIGNS = {"Rising": (3, "B1", LOW, HIGH), "Falling": (4, "B2", HIGH, LOW)}

@@ -62,7 +62,7 @@ optimal policy can be compared exactly with, e.g., the best flat bound
 
 Known step-mean schedules (``get_optimal_bounds_schedule``)
 -----------------------------------------------------------
-For MXSC's SNR switches (Figure 6) the step mean changes at a known step (the countdown bar
+For MXSC's SNR switches (Figure 7) the step mean changes at a known step (the countdown bar
 shows it) while the direction stays, so the log posterior odds L_t = sum_k 2 mu_k s_k / sigma^2
 weights each step by its own mean and the position is no longer sufficient. The program runs
 on L instead (rules as in get_optimal_bounds; MXSC's are +1 / -1 coin, 1 start step, no error
@@ -72,7 +72,7 @@ the same schedule.
 
 RC reward switches with a non-decision time (``get_best_rc_switch_bounds``)
 --------------------------------------------------------------------------
-For Figure 7, a decision at position k pays the post-switch reward when k + NDT >= switch_step
+For Figure 6, a decision at position k pays the post-switch reward when k + NDT >= switch_step
 (the key press lands after the switch). ``get_rc_reward_schedule`` turns that rule, with the
 subject's NDT distribution, into an expected (gain, loss) per decision step, which the dynamic
 program takes in place of a single switch step (the observer is risk-neutral). As for SNR

@@ -3,7 +3,7 @@
 Writes data/processed/stopping_fits_<variant>.pkl (one row per subject x
 condition, with a ``task`` column). ``main`` is the model of Figures 3-5;
 the other variants are the alternatives compared in Figure03S01 (OL), and
-``mx_by_snr`` gives the per-SNR plateaus of Figure 5 (MX). Fits take minutes
+``mx_by_snr`` gives the per-SNR pivot bounds of Figure 5 (MX). Fits take minutes
 per subject, so they run here rather than in the notebooks.
 
 Trials come from pigeon.stopping.get_stopping_model_trials: raw block
@@ -16,7 +16,7 @@ Run from the project root, detached:
         > data/processed/stopping_fits.log 2>&1 &
 
 Variants (default: main):
-    main            bound plateau and CV, guess, lapse and anticipation rates per
+    main            pivot bound and CV, guess, lapse and anticipation rates per
                     block; knee-form time course, sensory noise and NDT {1, 2}
                     shared (fit_stopping_model's defaults)
     knots           as main but the time course through fixed knots at steps 1/6/16
