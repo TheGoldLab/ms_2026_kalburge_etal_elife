@@ -58,15 +58,11 @@ are cached in `data/processed/` (not tracked by git). Run scripts from the proje
 | 5 | `run_cp_model_recovery.py`, `run_cp_profiles.py` (after 4) | `<rc\|cp>_model_recovery.pkl`, `<rc\|cp>_profiles.pkl` | Methods (model checks) |
 | 6 | `run_reward_incentives.py` (after 1 and 4: reads the mean NDTs) | `reward_incentives.pkl` | Fig 8 |
 
-Superseded scripts, kept because archived notebooks and the RC task design use them:
-`run_stopping_fits_cp.py` (`stopping_fits_<cp|rc>_pivot_pair.pkl`, read by `run_rc_power.py` for
-`Design_rcTask`), `run_stopping_fits_cp_matched.py`, `run_cp_incentive_sims.py` and
-`run_rc_incentive_sims.py` (the earlier matched-block analysis of the change-point tasks, now in
-`notebooks/archive/`).
+The RC task design (`Design_rcTask`) uses two more scripts: `run_stopping_fits_cp.py --task MXSC`
+(`stopping_fits_cp_pivot_pair.pkl`), then `run_rc_power.py`.
 
-The bound bias correction (`pigeon.data.apply_bias_corrections`) is archived: no figure uses the
-corrected bound (the stopping model works on raw positions), so `notebooks/archive/Make_biasCorrection.ipynb`
-and its calibrations (`data/processed/archive/boundBiasCorrection*.mat`) are kept for reference only.
+Superseded notebooks, scripts and the bound bias correction were removed on 2026-11-09; the git tag
+`pre-cleanup-2026-11-09` keeps them.
 
 Run a notebook in place, e.g.
 `OMP_NUM_THREADS=1 uv run jupyter nbconvert --to notebook --execute --inplace notebooks/figures/Figure03_boundSummary.ipynb`.
@@ -112,8 +108,6 @@ In `notebooks/figures/` (`Figure` notebooks), `notebooks/explore/` (`Explore_`) 
 | `Design_cpSNRs` | How the SNRs of the 2026 change-point cohort (0.2 and 0.6) were chosen |
 | `Design_rcTask` | Ideal-observer bounds for the reward-change (RC) task design |
 
-`notebooks/archive/` holds notebooks that no longer produce a figure (see its README).
-
 ---
 
 ## Repository layout
@@ -121,7 +115,7 @@ In `notebooks/figures/` (`Figure` notebooks), `notebooks/explore/` (`Explore_`) 
 | Directory | Contents |
 |---|---|
 | `src/pigeon/` | The analysis package (below) |
-| `notebooks/` | `figures/` (one notebook per figure), `explore/` (analyses behind methods choices, data exploration), `design/` (task design), `archive/` (superseded) |
+| `notebooks/` | `figures/` (one notebook per figure), `explore/` (analyses behind methods choices, data exploration), `design/` (task design) |
 | `scripts/` | Model-fitting and simulation scripts (Pipeline) and `unpack_data.sh` |
 | `tests/` | Tests of the package (Setup) |
 | `data/` | The raw-data archive, and processed outputs in `data/processed/` |
@@ -138,10 +132,10 @@ folder of that name.
 
 | Module | Contents |
 |---|---|
-| `data.py` | `get_data_table` (load trials), `get_bounds` (direct bound measure, NDT, DT, RT cutoffs), `get_good_trial_array` (standard trial filter), `apply_bias_corrections`, summaries |
+| `data.py` | `get_data_table` (load trials), `get_bounds` (direct bound measure, NDT, DT, RT cutoffs), `get_good_trial_array` (standard trial filter), summaries |
 | `stopping.py` | The stopping model: likelihood, `fit_stopping_model(s)`, simulation, `get_stopping_model_trials` (the trial selection for all fits) and helpers for the Figure 3 comparisons |
 | `adaptation.py` | Within-block adaptation time constants (τ) and trial-to-trial structure of the bound |
-| `simulation.py` | Fixed-bound simulations of whole blocks (reward-rate benchmarks) and of single trials (bias calibration) |
+| `simulation.py` | Fixed-bound simulations of whole blocks (reward-rate benchmarks) and of single trials |
 | `ideal_observer.py` | Reward-rate-optimal bounds by dynamic programming: zero-SNR mixtures (Fig 5S3), the change-point ideal observers (Figs 6, 7), RC task design |
 | `cp_models.py` | Load and summarize the change-point model set (Figs 6, 7, 6S1, 7S1): model comparison, step timing, block parameters, incentives, step-ratio null |
 | `incentives.py` | Reward-rate moments of bound policies (ideal participant) and their discriminability from the best policy within a block |
