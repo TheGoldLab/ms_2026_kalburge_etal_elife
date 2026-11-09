@@ -432,6 +432,72 @@ def get_pivot_edge_fit(fits, edge_max=PIVOT_EDGE_MAX, rtol=0.02, max_guess_share
     return l_limit | l_above
 
 
+def get_pivot_change_tests(fits, boot, group_from, group_to, fdr_q=0.05):
+    """
+    Per-subject test of a change in pivot bound between two groups (e.g. consecutive blocks).
+
+    The change is the log ratio log(pivot_to / pivot_from), from the main fits. Its SE
+    combines the SDs of the log pivot bound over each group's parametric-bootstrap refits
+    (log, because the refits are close to symmetric on that scale and a change in bound
+    scales with the bound). With ~10 refits per group the SDs are themselves uncertain, so
+    the statistic is referred to a t distribution with Welch-Satterthwaite degrees of
+    freedom. p-values are Benjamini-Hochberg corrected across the subjects tested.
+
+    Parameters
+    ----------
+    fits : pd.DataFrame
+        Output of fit_stopping_models (``subject_index``, ``group``, ``bound_scale``). Rows to
+        leave out (e.g. edge fits, get_pivot_edge_fit) should be removed by the caller; a
+        subject is tested only if it has both groups.
+    boot : pd.DataFrame
+        Bootstrap refits (scripts/run_stopping_bootstrap.py): ``subject_index``, ``group``,
+        ``bound_scale_fit``, ``success``. Failed refits are ignored.
+    group_from, group_to : str
+        The two groups; the change is ``group_to`` relative to ``group_from``.
+    fdr_q : float
+        FDR level for ``changed``. Default 0.05.
+
+    Returns
+    -------
+    pd.DataFrame indexed by subject_index, with columns
+        ``pivot_from``, ``pivot_to`` : main-fit pivot bounds
+        ``log_change``             : log(pivot_to / pivot_from)
+        ``se``, ``df``             : its SE and Welch-Satterthwaite degrees of freedom
+        ``n_boot_from``, ``n_boot_to`` : refits used
+        ``p``, ``p_fdr``           : two-sided t-test p, Benjamini-Hochberg adjusted p
+        ``changed``                : p_fdr < fdr_q
+    Subjects with fewer than 3 refits in either group, or a zero refit SD, are left out.
+    """
+    main = fits.pivot_table(index="subject_index", columns="group", values="bound_scale")
+    b = boot[boot["success"] & (boot["bound_scale_fit"] > 0)].assign(log_b=lambda t: np.log(t["bound_scale_fit"]))
+    g = b.groupby(["group", "subject_index"])["log_b"]
+    sd, n = g.std(), g.count()
+    out = pd.DataFrame(
+        {
+            "pivot_from": main.get(group_from),
+            "pivot_to": main.get(group_to),
+            "sd_from": sd.get(group_from),
+            "sd_to": sd.get(group_to),
+            "n_boot_from": n.get(group_from),
+            "n_boot_to": n.get(group_to),
+        }
+    ).dropna()
+    out = out[(out["n_boot_from"] >= 3) & (out["n_boot_to"] >= 3)]
+    # SE of the difference of two point estimates, each with the spread of its refits (not the
+    # SE of a mean of refits: the refits describe the sampling spread of one fit).
+    v1, v2 = out["sd_from"] ** 2, out["sd_to"] ** 2
+    out = out[(v1 + v2) > 0]
+    v1, v2 = v1[out.index], v2[out.index]
+    out["log_change"] = np.log(out["pivot_to"] / out["pivot_from"])
+    out["se"] = np.sqrt(v1 + v2)
+    out["df"] = (v1 + v2) ** 2 / (v1**2 / (out["n_boot_from"] - 1) + v2**2 / (out["n_boot_to"] - 1))
+    out["p"] = 2 * scipy.stats.t.sf(np.abs(out["log_change"] / out["se"]), out["df"])
+    out["p_fdr"] = scipy.stats.false_discovery_control(out["p"]) if len(out) else out["p"]
+    out["changed"] = out["p_fdr"] < fdr_q
+    out[["n_boot_from", "n_boot_to"]] = out[["n_boot_from", "n_boot_to"]].astype(int)
+    return out.drop(columns=["sd_from", "sd_to"])
+
+
 def bound_time_course(fit_row, steps, knots=KNOTS, post=False):
     """
     Mean bound at each step for one fitted group.
