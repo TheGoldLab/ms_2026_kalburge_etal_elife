@@ -1,7 +1,7 @@
 """Power, trial counts and coins for the RC (reward change) task under one cost scheme.
 
 Synthetic participants are MXSC participants' block-1 stopping-model fits (low SNR, fixed
-reward; stage 1 of Figure 7, ``stopping_fits_cp_pivot_pair.pkl``; edge fits left out of the
+reward; ``stopping_fits_cp_pivot_pair.pkl`` from run_stopping_fits_cp.py; edge fits left out of the
 pool), drawn with replacement into cohorts. Each runs the four 1000-step RC blocks at the RC
 difficulty (step mean 0.01, SD 0.05):
 
@@ -26,7 +26,7 @@ Task rules as in task/RC: the switch step cp is the participant's median RT over
 error; a trial with no commit by step 50 times out (50 steps, no choice, no coins); a response
 earns the coins in force at its last shown position (index RT - 1).
 
-Analysis = stage 2 of Figure 7 (run_stopping_fits_cp_matched.py): CV, guess, lapse and
+Analysis = the earlier matched-block analysis (run_stopping_fits_cp_matched.py, removed 2026-11-09): CV, guess, lapse and
 anticipation rates, sensory noise, NDT and the bound's shape fixed at their TRUE values (so the
 power is an upper bound); free per block: the pre-switch pivot bound, the post-switch pivot bound and
 the pre-switch tilt; the fixed blocks get the switch step as a pseudo change point; trials 1-9

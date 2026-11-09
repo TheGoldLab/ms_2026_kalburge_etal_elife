@@ -1,11 +1,11 @@
 """Fit the stopping model (pigeon.stopping) to the change-point (MXSC) or reward-change (RC) cohort.
 
-Superseded: the earlier matched-block analysis of the change-point tasks, whose figures are now in
-notebooks/archive/ (Figures 6 and 7 use run_stopping_fits_cp_models.py). Kept for reference and
-because its cp_pivot_pair fits feed run_rc_power.py (Design_rcTask).
+Used only for the RC task design: its cp_pivot_pair fits of the MXSC cohort feed
+run_rc_power.py (Design_rcTask). (It also ran the earlier matched-block analysis of the
+change-point tasks, removed 2026-11-09; Figures 6 and 7 use run_stopping_fits_cp_models.py.)
 
 Writes data/processed/stopping_fits_cp_<variant>.pkl (one row per subject x
-block) for the matched-block analysis; with ``--task RC``, stopping_fits_rc_<variant>.pkl
+block); with ``--task RC``, stopping_fits_rc_<variant>.pkl
 (RC blocks numbered as MXSC's: 1/2 fixed low/high reward, 3/4
 rising/falling; see pigeon.data.get_data_table). Every subject with all four blocks is fit
 jointly over them: block 1 (fixed low SNR), block 2 (fixed high SNR), block 3
@@ -30,8 +30,8 @@ Variants (default: cp_pivot_pair):
     cp_pivot_pair   post-change-point pivot bound (bound_scale_post) in blocks 3 and 4, and one
                       time-course shape per block pair (column 'pair': blocks 1 + 3 start at low
                       SNR or reward, 2 + 4 at high), so each change-point block is measured against its
-                      matched fixed block's shape. Stage 1 of Figure 7
-                      (scripts/run_stopping_fits_cp_matched.py is stage 2); about 3 h.
+                      matched fixed block's shape. The input of run_rc_power.py;
+                      about 3 h.
     cp_none           no post-change-point parameters and one shape for all four blocks (the
                       bound ignores the change point); a baseline for model comparison.
 

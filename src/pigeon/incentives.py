@@ -52,9 +52,8 @@ each policy needed to reach d' = 1 (Figure 8's color scale).
 RC task scoring (``score_rc_trials``)
 -------------------------------------
 Scores simulated stopping-model trials (pigeon.stopping.simulate_stopping_trials) under
-the reward-change task's rules, for its simulations (scripts/run_rc_power.py,
-scripts/run_rc_incentive_sims.py): a trial with no commit by the timeout uses
-``max_steps`` steps and earns nothing; otherwise it uses RT + ``start_cost`` steps, plus
+the reward-change task's rules, for its simulations (scripts/run_rc_power.py): a trial
+with no commit by the timeout uses ``max_steps`` steps and earns nothing; otherwise it uses RT + ``start_cost`` steps, plus
 ``error_cost`` per error, and earns the coins in force at its last shown position
 (index RT - 1): the post-switch reward from position ``switch_step`` on.
 """
