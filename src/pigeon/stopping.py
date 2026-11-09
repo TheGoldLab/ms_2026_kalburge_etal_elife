@@ -87,19 +87,20 @@ averages over NDT.
 **Wall-hit trials.** The task clamps the displayed position at +/-WALL while
 the underlying walk continues, so once the pigeon reaches the wall (first step
 w with |x_w| >= WALL) it sits at the edge until the walk turns back (in ~5% of
-OL/MX wall trials it leaves the edge again before the key press). A long RT
-after the wall is treated as carrying no information about when the subject
-committed: a wall trial whose response came later than any NDT allows
-(RT > w + max(ndt_values) + 1) contributes ``S_{w-1}`` (no commit before the
-wall) times the choice probability at the wall; wall trials answered within
-that window use the ordinary likelihood. This censored term is an
-approximation, not a probability under the generative model: ``S_{w-1}``
-also contains the commits at steps w..w + max(ndt_values) - min(ndt_values)
-that would have produced an early response, so it overstates the censored
-outcome's probability (most for bounds near the wall). It applies to 0.6-0.8%
-of OL/MX trials and ~0.1% of MXSC/RC trials. (Censoring per NDT value
-instead lets the censored mass compete with point probabilities and biases
-NDT and the bound upward.)
+OL/MX wall trials it leaves the edge again before the key press). Wall trials
+answered within the NDT window (RT <= w + max(ndt_values) + 1) use the ordinary
+likelihood. For a wall trial answered later than that, only the part of the
+trial up to the wall is used: it contributes ``S_{w-1}`` (no commit before the
+wall) times the choice probability at the wall, and the wait at the wall is
+ignored. Such long waits fall outside the model: once the pigeon reaches the
+wall nearly every bound in the fitted range is crossed, so the model predicts a
+response within NDT steps. The exact probability of the late response,
+sum over NDT d of p_d * S_{w+max(ndt_values)-d}, is a median 5-10x smaller
+than ``S_{w-1}`` at the main fits (some ~0; summed over subjects about -520 OL
+and -330 MX log-likelihood units), so using it would let these trials pull the
+bound and its CV upward. Censored trials are 0.55% of OL and 1.1% of MX trials
+(main-fit trial sets; 45/60 and 37/60 subjects have at least one) and ~0.1% of
+MXSC/RC trials.
 
 Fitting
 -------
