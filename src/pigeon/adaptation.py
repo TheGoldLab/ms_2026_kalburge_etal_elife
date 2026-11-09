@@ -24,6 +24,12 @@ Pipeline
    trials (curves from step 1 with ``half_win=0, min_win=1``), with a subject
    bootstrap. Figure 4 uses this: per-subject taus (steps 4-5) are not
    recoverable at the task's effect sizes (see its docstring).
+7. ``fit_subject_adaptation_amplitude`` — per-subject size of the change: with
+   tau fixed at the block's group value, ``C + A*exp(-t/tau)`` is linear, so
+   each subject's amplitude A (offset at t = 0 from their late level C) is well
+   determined; optional permutation p-values from the step-1 null bank.
+   ``get_amplitude_split_half_reliability`` checks that A is a stable
+   per-subject quantity (random split of trial pairs, Spearman-Brown).
 
 Also ``get_sequential_bound_stats``: per-sequence trial-to-trial structure of
 |bound| (regression of the change on the previous value, SD, lag-1
@@ -210,6 +216,143 @@ def fit_group_adaptation_tau(trial_nums, curves, blocks, n_boot=1000, tau_max=40
                 "tau_hi": tau_hi,
                 "tau_at_limit": float(np.mean(boots[lgood, 1] >= tau_max - 1e-6)) if lgood.any() else np.nan,
                 "n_boot_failed": int((~lgood).sum()),
+            }
+        )
+    return pd.DataFrame(rows).set_index("block")
+
+
+def _fit_fixed_tau(t, y, tau):
+    """
+    Least squares of ``y = C + A*exp(-t/tau)`` along the last axis, tau fixed; NaNs in y are skipped.
+
+    Closed-form (two-parameter linear regression), so it runs over any leading axes at once
+    (subjects, permutations). Returns A, C, SE of A and the number of finite points, each with
+    y's leading shape; NaN where fewer than 3 points or no spread in exp(-t/tau).
+    """
+    x = np.exp(-np.asarray(t, float) / tau)
+    m = np.isfinite(y)
+    y0 = np.where(m, y, 0.0)
+    xm = np.where(m, x, 0.0)
+    n = m.sum(-1).astype(float)
+    sx, sxx = xm.sum(-1), (xm * x).sum(-1)
+    sy, sxy = y0.sum(-1), (xm * y0).sum(-1)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        det = n * sxx - sx**2
+        lok = (n >= 3) & (det > 1e-12 * np.maximum(n * sxx, 1e-300))
+        A = np.where(lok, (n * sxy - sx * sy) / det, np.nan)
+        C = np.where(lok, (sy - A * sx) / n, np.nan)
+        res = np.where(m, y0 - C[..., None] - A[..., None] * x, 0.0)
+        s2 = (res**2).sum(-1) / (n - 2)
+        A_se = np.where(lok, np.sqrt(s2 * n / det), np.nan)
+    return A, C, A_se, n
+
+
+def fit_subject_adaptation_amplitude(trial_nums, curves, taus, blocks, subjects, perm_curves=None):
+    """
+    Per-subject size of the within-block change, with the time constant fixed at the group's.
+
+    Per-subject taus are not recoverable (see fit_group_adaptation_tau), but with tau fixed at
+    the block's group value, ``y = C + A*exp(-t/tau)`` is a linear regression on a known
+    regressor, so each subject's amplitude A is well determined. A is the subject's offset at
+    t = 0 from their late level C. The regressor weights each trial by how far into the
+    change it is expected to be, so this replaces an arbitrary "first n trials vs. the rest"
+    split with the weighting the group fit implies.
+
+    Parameters
+    ----------
+    trial_nums : (max_trial,) array
+        Trial numbers (x-values) of ``curves``.
+    curves : (n_subjects, max_trial, n_blocks) array
+        Single-trial values (compute_per_subject_curves_with_nulls with ``half_win=0,
+        min_win=1``). NaN = no trial at that trial number.
+    taus : sequence of float
+        Fixed tau (trials) for each block, e.g. ``fit_group_adaptation_tau(...)["tau"]``.
+    blocks : list of int
+        Block labels of the last axis of ``curves``.
+    subjects : list
+        Subject labels of the first axis of ``curves``.
+    perm_curves : (n_perm, n_subjects, max_trial, n_blocks) array or None
+        Trial-order permutation nulls (same call as ``curves``). If given, ``p_perm`` is the
+        two-sided permutation p-value of each A: (1 + #|A_null| >= |A|) / (1 + n_perm).
+
+    Returns
+    -------
+    pd.DataFrame indexed by (subject, block), with columns
+        ``A``, ``C``, ``A_se`` : fit and the regression SE of A
+        ``n_trials``          : single trials in the fit
+        ``tau``               : the fixed tau used
+        ``p_perm``            : only if ``perm_curves`` is given
+    NaN where a subject x block has fewer than 3 trials.
+    """
+    rows = []
+    for bi, block in enumerate(blocks):
+        A, C, A_se, n = _fit_fixed_tau(trial_nums, curves[:, :, bi], taus[bi])
+        df = pd.DataFrame(
+            {"subject": subjects, "block": block, "A": A, "C": C, "A_se": A_se, "n_trials": n.astype(int)}
+        )
+        df["tau"] = taus[bi]
+        if perm_curves is not None:
+            A_null = _fit_fixed_tau(trial_nums, perm_curves[:, :, :, bi], taus[bi])[0]
+            n_ge = np.sum(np.abs(A_null) >= np.abs(A)[None, :] - 1e-12, axis=0)
+            df["p_perm"] = np.where(np.isfinite(A), (1 + n_ge) / (1 + perm_curves.shape[0]), np.nan)
+        rows.append(df)
+    return pd.concat(rows).set_index(["subject", "block"])
+
+
+def get_amplitude_split_half_reliability(trial_nums, curves, taus, blocks, n_splits=200, rng=None):
+    """
+    Split-half reliability of the per-subject amplitude A (fit_subject_adaptation_amplitude).
+
+    Trials 1-2, 3-4, ... are split at random, one of each pair to each half, so both halves
+    sample the early, heavily weighted trials equally. A is fit to each half, correlated across
+    subjects (Pearson), and Spearman-Brown corrected to the full number of trials; the
+    reliability is averaged over ``n_splits`` random splits.
+
+    Parameters
+    ----------
+    trial_nums, curves, taus, blocks
+        As in fit_subject_adaptation_amplitude.
+    n_splits : int
+        Random splits to average over. Default 200.
+    rng : np.random.Generator or None
+        Generator for the splits; default ``np.random.default_rng()``.
+
+    Returns
+    -------
+    pd.DataFrame indexed by block, with columns
+        ``n_subjects``     : subjects with A in both halves
+        ``r_half``         : mean split-half correlation
+        ``reliability``    : Spearman-Brown corrected, 2r/(1+r), of the mean r
+        ``r_lo``, ``r_hi`` : 2.5th-97.5th percentile of r over splits (split-to-split spread,
+                             not a confidence interval)
+    """
+    rng = np.random.default_rng() if rng is None else rng
+    n_t = len(trial_nums)
+    pair = np.arange(n_t) // 2
+    rows = []
+    for bi, block in enumerate(blocks):
+        y = curves[:, :, bi]
+        rs = np.full(n_splits, np.nan)
+        n_sub = 0
+        for kk in range(n_splits):
+            # One trial of each consecutive pair to each half (an odd last trial goes to half 1).
+            first = rng.integers(2, size=pair.max() + 1)
+            lhalf = (np.arange(n_t) % 2) == first[pair]
+            A1 = _fit_fixed_tau(trial_nums, np.where(lhalf, y, np.nan), taus[bi])[0]
+            A2 = _fit_fixed_tau(trial_nums, np.where(~lhalf, y, np.nan), taus[bi])[0]
+            lok = np.isfinite(A1) & np.isfinite(A2)
+            n_sub = max(n_sub, int(lok.sum()))
+            if lok.sum() >= 3:
+                rs[kk] = np.corrcoef(A1[lok], A2[lok])[0, 1]
+        r = float(np.nanmean(rs))
+        rows.append(
+            {
+                "block": block,
+                "n_subjects": n_sub,
+                "r_half": r,
+                "reliability": 2 * r / (1 + r) if np.isfinite(r) else np.nan,
+                "r_lo": float(np.nanpercentile(rs, 2.5)) if np.isfinite(rs).any() else np.nan,
+                "r_hi": float(np.nanpercentile(rs, 97.5)) if np.isfinite(rs).any() else np.nan,
             }
         )
     return pd.DataFrame(rows).set_index("block")
