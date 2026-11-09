@@ -937,7 +937,8 @@ def _start_from_fit(fit_rows, group_values, tc_values, knots, anchor_idx, ndt_va
     for name in _POST_ONLY:
         if name in f:
             start[name] = np.nan_to_num(f[name].to_numpy(float))
-    start["sensory_std"] = np.log(f["sensory_std"].to_numpy(float)[:1])
+    # A no-noise fit has sensory_std = 0; the caller clips its log to the lower limit.
+    start["sensory_std"] = np.log(np.maximum(f["sensory_std"].to_numpy(float)[:1], 1e-300))
     ndt_cols = sorted((c for c in f.columns if c.startswith("ndt_p")), key=lambda c: int(c[5:]))
     if ndt_values is None:
         ndt_values = [int(c[5:]) for c in ndt_cols]
