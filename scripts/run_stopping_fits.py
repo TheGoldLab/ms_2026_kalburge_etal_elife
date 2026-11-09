@@ -35,6 +35,8 @@ Variants (default: main):
     tc_by_snr       as main but one time-course shape per SNR (column
                     'snr_level', lo/hi; OL blocks 1-3 vs 4-6, MX trials by
                     SNR within the mixed blocks)
+    no_penalty      as main but no prior on the time course (smooth_penalty 0), to
+                    test whether the penalty changes the fitted bounds
 
 Variants that contain main (ndt123, tc_by_snr, per_block_tc) also start from each
 subject's main fit (``warm_from``; data/processed/stopping_fits_main.pkl must exist),
@@ -69,6 +71,7 @@ VARIANTS = {
     "fixed_cv": {"fixed": {"bound_cv": 0.03}},
     "mx_by_snr": {"group_col": "condition_snr", "tasks": ["MX"]},
     "tc_by_snr": {"time_course_col": "snr_level", "warm_from": "main"},
+    "no_penalty": {"smooth_penalty": 0.0, "warm_from": "main"},
 }
 
 
