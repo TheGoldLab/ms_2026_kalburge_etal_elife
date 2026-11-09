@@ -1,9 +1,8 @@
 """
 Tests for pigeon.data: trial-level helpers on small hand-built tables with known answers.
 
-Covers the steps before the decision (signed toward the choice), the bias-correction inversion
-(``apply_bias_corrections``; no figure uses it, but it stays available), the per-subject bound
-summary, and the RC task's block numbering in ``get_data_table``.
+Covers the steps before the decision (signed toward the choice), the per-subject bound summary,
+and the RC task's block numbering in ``get_data_table``.
 """
 
 import numpy as np
@@ -35,33 +34,6 @@ def test_steps_before_decision_signed_toward_choice():
     assert np.isnan(s.loc[1, "step_2"])
     assert s.loc[2, "step_0"] == 0.4 and np.isnan(s.loc[2, "step_1"])
     assert s.loc[3].isna().all()
-
-
-def test_bias_correction_inverts_the_calibration_curve(tmp_path):
-    """
-    A measured bound maps back to the true bound through the calibration curve of its DT and SNR bin, with linear
-    extrapolation beyond the grid; trials without a DT are left uncorrected.
-    """
-    import scipy.io
-
-    from pigeon.data import apply_bias_corrections
-
-    # Calibration: measured = 1.5 x true in SNR bin 0 (|snr| < 0.5), measured = true in bin 1, 2 DT bins.
-    sim_bounds = np.array([0.1, 0.2, 0.4])
-    summary = np.stack([np.stack([1.5 * sim_bounds, sim_bounds], axis=1)] * 2, axis=1)  # (bounds, DT, SNR)
-    path = tmp_path / "calib.mat"
-    scipy.io.savemat(path, {"boundSummary": summary, "simBounds": sim_bounds, "snrBinEdges": np.array([0.5])})
-    d = pd.DataFrame(
-        {
-            "bound": [0.3, -0.3, 0.9, 0.3, 0.3, 0.3],
-            "DT": [1, 1, 2, 7, 1, np.nan],
-            "snr": [0.2, -0.2, 0.2, 0.2, 0.8, 0.2],
-        }
-    )
-    out = apply_bias_corrections(d, path)
-    np.testing.assert_allclose(out["bound"][:5], [0.2, -0.2, 0.6, 0.2, 0.3])  # 0.9 -> 0.6: extrapolated
-    assert out["bound"][5] == 0.3  # no DT: left uncorrected
-    np.testing.assert_allclose(out["abs_bound"], np.abs(out["bound"]))
 
 
 def test_bound_summary_by_block_snr_and_dt():

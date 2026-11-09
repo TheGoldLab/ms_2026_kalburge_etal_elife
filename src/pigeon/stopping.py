@@ -1967,8 +1967,7 @@ def infer_bounds_like_data(sim_table, max_ndt=5, peak_step_bound=True):
     Calls ``get_bounds`` once per subject, with the same arguments
     ``get_data_table`` uses for OL/MX/MXSC (NDT estimated by congruence,
     per-block/SNR RT cutoffs), so simulated trials get ``bound``, ``DT``,
-    ``rt_below_cutoff`` and ``abs_bound`` exactly as real ones do. No bias
-    correction (apply ``apply_bias_corrections`` afterwards if needed).
+    ``rt_below_cutoff`` and ``abs_bound`` exactly as real ones do.
 
     Parameters
     ----------
@@ -2036,7 +2035,7 @@ def get_stopping_model_trials(task_type, blocks, min_trial_number=10, verbose=Tr
     ``task``).
     """
     blocks = list(blocks)
-    d = get_data_table(task_type=task_type, data_dir=data_dir, combine_snr=False, correct_bias=None)
+    d = get_data_table(task_type=task_type, data_dir=data_dir, combine_snr=False)
     d = d[d["block_index"].isin(blocks)]
     l_early = d["trial_number"] < min_trial_number
     l_nochoice = d["choice"].isna()
@@ -2081,8 +2080,7 @@ def get_bound_residuals(
     Parameters
     ----------
     data_table : pd.DataFrame
-        Real trials with raw (not bias-corrected) ``bound`` and get_bounds'
-        ``DT`` (``get_data_table(..., correct_bias=None)``), plus
+        Real trials with get_bounds' ``bound`` and ``DT`` (from ``get_data_table``), plus
         ``group_col``, ``snr``, ``step_std``, ``block_index``.
     fits : pd.DataFrame
         Output of fit_stopping_models with the same grouping.

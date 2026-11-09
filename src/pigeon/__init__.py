@@ -5,8 +5,7 @@ Modules
 -------
 data
     Load trial data from the raw CSV files; the direct (per-trial) bound
-    measure, its NDT and DT, the standard trial filter, the bias correction,
-    and per-subject summaries.
+    measure, its NDT and DT, the standard trial filter, and per-subject summaries.
 
 stopping
     The trial-level stopping model (time-varying bound with trial-to-trial
@@ -25,8 +24,7 @@ adaptation
     trial-to-trial structure of the bound (Figure 3 Supplement 5).
 
 simulation
-    Fixed-bound simulations of the task (reward-rate benchmarks, bias
-    calibration).
+    Fixed-bound simulations of the task (reward-rate benchmarks).
 
 ideal_observer
     Reward-rate-optimal bounds by dynamic programming, including a reward that

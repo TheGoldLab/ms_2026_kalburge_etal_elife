@@ -8,27 +8,18 @@ Main pipeline
 -------------
 1. ``get_data_table`` — reads each subject's CSV file (one folder per task:
    OL, MX, PD, MXSC, RC), calls ``get_bounds`` on the step sequences, optionally
-   relabels the six blocks of OL/MX/PD as three conditions, and, if asked,
-   applies ``apply_bias_corrections``.
+   relabels the six blocks of OL/MX/PD as three conditions.
 2. ``get_bounds`` — from the step sequences infers each trial's bound (the
    position at the inferred commit step), DT (steps after the NDT), RT (total
    steps), the congruence curve used to estimate the NDT, and RT cutoffs.
 3. ``get_good_trial_array`` — the standard trial filter: DT ≥ 2,
    trial_number ≥ 10, no wall hit, RT at or above the cutoff.
-4. ``apply_bias_corrections`` — corrects the measured bound for overshoot by
-   inverting a simulated calibration table
-   (``notebooks/archive/Make_biasCorrection.ipynb``). Off by default: the
-   figures use raw bounds.
-5. ``get_bound_summary`` / ``get_performance_summary`` — per subject, block
+4. ``get_bound_summary`` / ``get_performance_summary`` — per subject, block
    and SNR summaries of |bound|, accuracy and DT.
 
 Also: ``get_crossing_diagnostics`` and ``get_steps_before_decision`` (features
 of the steps around the inferred commit, compared with the stopping model in
-the Figure 3 supplements), ``get_bounds_from_dv`` (``get_bounds`` for a
-simulated position matrix, used by the bias calibration), and
-``get_cp_generative_params`` / ``check_calibration_snrs`` (the change-point
-task's step statistics, read from the data, and a check that a calibration
-covers the data's SNRs).
+the Figure 3 supplements).
 
 Key constants
 -------------
@@ -44,7 +35,6 @@ import os
 
 import numpy as np
 import pandas as pd
-import scipy.io
 
 from .path_defaults import RAW_DATA_DIR
 
@@ -59,7 +49,6 @@ def get_data_table(
     data_dir=RAW_DATA_DIR,
     blocks="all",
     combine_snr=True,
-    correct_bias=None,
     max_ndt=5,
     peak_step_bound=True,
 ):
@@ -79,7 +68,7 @@ def get_data_table(
           inferred from the step sequences by ``get_bounds``.
         - 'PD': the subject chooses the bound before the trial starts, so the
           bound is ``predefined_bound`` signed by the choice (right = +), DT =
-          RT (no NDT to subtract), and no bias correction is applied.
+          RT (no NDT to subtract).
         - 'MXSC': blocks 1/2 are the fixed low-/high-SNR blocks, 3/4 the
           LowHigh/HighLow change-point blocks. ``change_point`` is the step at
           which the SNR switched, read from the task's ``switch_time`` column
@@ -102,12 +91,6 @@ def get_data_table(
         has a single SNR (OL, PD: blocks 4-6 repeat the conditions of 1-3 at
         high SNR), blocks 4-6 become 1-3; otherwise (MX: blocks 1-3 mix the
         two SNRs) blocks 4-6 are dropped.
-    correct_bias : str, Path or None
-        Bias-correction calibration file for ``apply_bias_corrections``
-        (``path_defaults.BIAS_CORRECTION_FILE``, or ``BIAS_CORRECTION_CP_FILE``
-        for 'MXSC'), or None (default) for raw bounds. A missing file raises.
-        Ignored for 'PD' (the bound is set, not measured). For 'MXSC' the file
-        must cover the data's SNRs (checked).
     max_ndt : int
         Max NDT lag for the bound matrix (see get_bounds).
     peak_step_bound : bool
@@ -295,16 +278,6 @@ def get_data_table(
             # mixed: drop blocks 4-6
             data_table = data_table[data_table["block_index"] <= 3].reset_index(drop=True)
 
-    if correct_bias and task_type != "PD":
-        if not os.path.exists(correct_bias):
-            raise FileNotFoundError(f"bias-correction file not found: {correct_bias}")
-        if is_cp:
-            # The CP task's SNRs are fixed by its design, so its calibration must have been simulated at
-            # exactly those SNRs.
-            calib = scipy.io.loadmat(correct_bias, squeeze_me=True)
-            check_calibration_snrs(calib["snrs"], data_table, source=correct_bias)
-        data_table = apply_bias_corrections(data_table, correct_bias)
-
     return data_table
 
 
@@ -486,7 +459,7 @@ def get_bounds(
                 congruences[ii, ss] = np.sum(np.sign(bound_matrix[lc, ii]) == choices_pm[lc]) / lc.sum()
 
     if ndt is not None:
-        # Fixed NDT lag, same for every trial (used by calibration/simulation
+        # Fixed NDT lag, same for every trial (for simulation
         # callers that already know the ground-truth NDT).
         ndts[:] = np.clip(rts - 2, 0, int(ndt))
     else:
@@ -552,88 +525,6 @@ def get_bounds(
                 rt_cutoffs[group] = cutoff
 
     return bounds, dts, rts, congruences, rt_cutoffs
-
-
-def get_bounds_from_dv(choices, rts, DV, max_ndt=5, rt_cutoff_threshold=0.65, ndt=2, peak_step_bound=True):
-    """
-    Like get_bounds but takes a pre-built DV matrix instead of a steps list.
-
-    Intended for vectorised use with simulation output (e.g. bias-correction
-    calibration) where DV is already a 2-D numpy array.  The bound logic —
-    midpoint construction, NDT selection, peak-step correction, RT cutoff — is
-    identical to get_bounds.
-
-    Parameters
-    ----------
-    choices : (n,) array-like  0 = left, 1 = right
-    rts     : (n,) array-like  number of steps taken per trial
-    DV      : (n, max_steps) float array  DV[i, t] = pigeon position at step t
-    max_ndt : int
-    rt_cutoff_threshold : float or None
-    ndt     : int or None  fixed NDT lag; None -> pick by max congruence
-    peak_step_bound : bool  see get_bounds
-
-    Returns
-    -------
-    bounds, dts, rts, congruence, rt_cutoffs
-        Same semantics as get_bounds; congruence has shape (max_ndt,) with
-        no SNR dimension (caller supplies one SNR group at a time).
-    """
-    n_trials = len(choices)
-    rts = np.asarray(rts, dtype=float)
-    choices_pm = np.asarray(choices, dtype=float) * 2 - 1
-
-    # ── Build bound matrix (vectorised) ──────────────────────────────────────
-    # bound_matrix[i, k] = (DV[i, RT-1-k] + DV[i, RT-2-k]) / 2
-    bound_matrix = np.zeros((n_trials, max_ndt))
-    for k in range(max_ndt):
-        rows = np.where(rts >= k + 2)[0]
-        if len(rows):
-            r = rts[rows].astype(int)
-            bound_matrix[rows, k] = (DV[rows, r - 1 - k] + DV[rows, r - 2 - k]) / 2
-
-    # ── NDT selection ────────────────────────────────────────────────────────
-    congruence = np.full(max_ndt, np.nan)
-    for k in range(max_ndt):
-        lc = bound_matrix[:, k] != 0
-        if lc.sum() > 5:
-            congruence[k] = np.mean(np.sign(bound_matrix[lc, k]) == choices_pm[lc])
-
-    ndts = np.full(n_trials, np.nan)
-    if ndt is not None:
-        ndts[:] = np.clip(rts - 2, 0, int(ndt))
-    else:
-        if np.any(np.isfinite(congruence)):
-            max_cong = np.nanmax(congruence)
-            ci = int(np.where(congruence == max_cong)[0][-1])
-            ndts[:] = np.clip(rts - 2, 0, ci)
-
-    # ── RT cutoff ────────────────────────────────────────────────────────────
-    rt_cutoffs = np.ones(n_trials, dtype=float)
-    if rt_cutoff_threshold is not None:
-        rt_cutoffs[:] = _compute_rt_cutoff(bound_matrix, choices_pm, rts, threshold=rt_cutoff_threshold)
-
-    # ── Extract bounds with peak-step correction ──────────────────────────────
-    bounds = np.full(n_trials, np.nan)
-    for tt in np.where(np.isfinite(ndts))[0]:
-        k = int(ndts[tt])
-        mid = bound_matrix[tt, k]
-
-        if peak_step_bound and mid != 0:
-            RT = int(rts[tt])
-            t_later = RT - 1 - k
-            t_earlier = RT - 2 - k
-            if 0 <= t_earlier < DV.shape[1] and t_later < DV.shape[1]:
-                step_in = DV[tt, t_later] - DV[tt, t_earlier]
-                if step_in * np.sign(mid) < 0:
-                    bounds[tt] = DV[tt, t_earlier]
-                    continue
-        bounds[tt] = mid
-
-    # ── DTs ──────────────────────────────────────────────────────────────────
-    dts = np.maximum(0, rts - ndts - 1)
-
-    return bounds, dts, rts, congruence, rt_cutoffs
 
 
 def get_crossing_diagnostics(data_table):
@@ -768,91 +659,6 @@ def get_good_trial_array(data_table, min_dt=2, min_trial_number=10, block_index=
     return lg
 
 
-def apply_bias_corrections(data_table, bias_file):
-    """
-    Correct measured bounds for the estimator's bias, from a simulated calibration table.
-
-    The calibration file (``notebooks/archive/Make_biasCorrection.ipynb``) holds the
-    mean *measured* |bound| for each combination of true bound, DT bin and SNR
-    bin (``boundSummary[true bound, DT - 1, SNR bin]``, true bounds
-    ``simBounds``). The correction inverts this curve: given a measured bound
-    M at a DT and SNR, ``np.interp`` returns the true bound T whose mean
-    measured bound is M (so the nonlinearity at small bounds, where a single
-    step can overshoot the bound, is followed). Measured bounds beyond the
-    calibrated range are extrapolated linearly from the curve's edge slope
-    rather than clamped (short-DT bins often have no calibration points at large
-    true bounds, which rarely end in few steps). Corrected bounds are floored at
-    0.005. The last DT bin is open-ended (DT >= n_dt_bins).
-
-    SNR bins: ``snrBinEdges`` (N edges -> N + 1 bins; bin i is
-    ``edges[i-1] <= |snr| < edges[i]``). Trials with non-finite |snr| are left
-    uncorrected.
-
-    Parameters
-    ----------
-    data_table : pd.DataFrame
-        Must contain 'bound', 'DT' and 'snr' columns.
-    bias_file : str or Path
-        Calibration .mat file with ``boundSummary``, ``simBounds`` and ``snrBinEdges``.
-
-    Returns
-    -------
-    pd.DataFrame
-        Copy of data_table with 'bound' and 'abs_bound' replaced by their
-        bias-corrected values.
-    """
-    mat = scipy.io.loadmat(bias_file)
-    bound_summary = mat["boundSummary"]  # (n_bounds, n_dt_bins, n_snr_bins)
-    sim_bounds = mat["simBounds"].ravel()  # (n_bounds,)
-    edges = np.asarray(mat["snrBinEdges"]).ravel()
-    n_dts = bound_summary.shape[1]
-
-    snrs = np.abs(data_table["snr"].to_numpy())
-    snr_bin = np.where(np.isfinite(snrs), np.digitize(snrs, edges), -1)  # bin i: edges[i-1] <= snr < edges[i]
-    dts = data_table["DT"].to_numpy()
-    bounds = data_table["bound"].to_numpy(dtype=float).copy()
-
-    for dd in range(n_dts):
-        ld = (dts == dd + 1) if dd < n_dts - 1 else (dts >= dd + 1)
-        for mm in range(len(edges) + 1):
-            ls = ld & (snr_bin == mm)
-            if not ls.any():
-                continue
-            x = bound_summary[:, dd, mm]  # mean measured bound at each true bound
-            lvalid = np.isfinite(x)
-            if lvalid.sum() < 2:
-                continue
-            order = np.argsort(x[lvalid])  # a monotone interpolation grid
-            corrected = np.maximum(
-                0.005, _interp_with_extrapolation(np.abs(bounds[ls]), x[lvalid][order], sim_bounds[lvalid][order])
-            )
-            bounds[ls] = np.sign(bounds[ls]) * corrected
-
-    data_table = data_table.copy()
-    data_table["bound"] = bounds
-    data_table["abs_bound"] = np.abs(bounds)
-    return data_table
-
-
-def _interp_with_extrapolation(x, xv, yv):
-    """
-    Like ``np.interp``, but linearly extrapolates past the edges of
-    ``(xv, yv)`` instead of clamping to the boundary value. ``xv`` must be
-    sorted ascending with at least 2 points.
-    """
-    x = np.asarray(x, dtype=float)
-    y = np.interp(x, xv, yv)
-    below = x < xv[0]
-    above = x > xv[-1]
-    if below.any():
-        slope = (yv[1] - yv[0]) / (xv[1] - xv[0])
-        y[below] = yv[0] + slope * (x[below] - xv[0])
-    if above.any():
-        slope = (yv[-1] - yv[-2]) / (xv[-1] - xv[-2])
-        y[above] = yv[-1] + slope * (x[above] - xv[-1])
-    return y
-
-
 def get_performance_summary(data_table, blocks="all", snrs="all"):
     """
     Compute per-subject/block/SNR accuracy and DT stats.
@@ -984,75 +790,3 @@ def get_bound_summary(
                         [np.nanmean(vals), np.nanstd(vals, ddof=1), lg.sum()] if vals.size else [np.nan, np.nan, 0]
                     )
     return summary
-
-
-def get_cp_generative_params(data_table, decimals=6):
-    """Generative step mean and SD of the CP task's two fixed-SNR blocks, read from the data.
-
-    The CP task's SNR design, read from the data rather than hardcoded:
-    Make_biasCorrection simulates its CP calibration at these values.
-
-    Parameters
-    ----------
-    data_table : pd.DataFrame
-        MXSC data table from `get_data_table` (needs block_index, snr,
-        step_std). Canonical blocks 1/2 are the fixed low-/high-SNR blocks.
-    decimals : int
-        Rounding applied before checking that each block has a single value
-        (absorbs floating-point noise in the logged step values).
-
-    Returns
-    -------
-    dict
-        {'low': (mean, std), 'high': (mean, std)} per-step generative
-        parameters of the low- and high-SNR conditions.
-
-    Raises
-    ------
-    ValueError
-        If either fixed block is missing or has more than one distinct
-        (mean, std) pair across subjects -- i.e. the data mix task designs.
-    """
-    params = {}
-    for name, block in (("low", 1), ("high", 2)):
-        rows = data_table[data_table["block_index"] == block]
-        means = np.unique(np.round((rows["snr"].abs() * rows["step_std"]).dropna(), decimals))
-        stds = np.unique(np.round(rows["step_std"].dropna(), decimals))
-        if len(means) != 1 or len(stds) != 1:
-            raise ValueError(
-                f"Block {block} ({name} SNR) has generative means {means.tolist()} and SDs "
-                f"{stds.tolist()}; expected exactly one of each (are task designs mixed?)."
-            )
-        params[name] = (float(means[0]), float(stds[0]))
-    return params
-
-
-def check_calibration_snrs(calibrated_snrs, data_table, source="calibration", atol=1e-3):
-    """Raise if any SNR in the data was not simulated by a calibration.
-
-    Parameters
-    ----------
-    calibrated_snrs : array-like
-        SNRs the calibration was simulated at (e.g. the `snrs` field of
-        boundBiasCorrection_CP.mat).
-    data_table : pd.DataFrame
-        Data table with an `snr` column.
-    source : str
-        Name of the calibration, used in the error message.
-    atol : float
-        Absolute tolerance for matching a data SNR to a calibrated one.
-
-    Raises
-    ------
-    ValueError
-        If any finite |snr| in the data is farther than `atol` from every
-        calibrated SNR.
-    """
-    calibrated = np.atleast_1d(np.asarray(calibrated_snrs, dtype=float))
-    data_snrs = np.unique(np.round(data_table["snr"].abs().dropna(), 6))
-    unmatched = [float(s) for s in data_snrs if not np.any(np.abs(calibrated - s) <= atol)]
-    if unmatched:
-        raise ValueError(
-            f"{source} was simulated at SNRs {np.round(calibrated, 4).tolist()}, but the data "
-            f"contain SNRs {unmatched} it does not cover. Rebuild it for the current task design."
-        )

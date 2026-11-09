@@ -12,8 +12,8 @@ non-decision time (NDT) of whole steps later.
 
 Uses
 ----
-- ``simulate_trials`` (the walk itself): the bias calibration
-  (notebooks/archive/Make_biasCorrection.ipynb), 1,000,000 trials per run.
+- ``simulate_trials`` (the walk itself): the engine of
+  ``get_simulated_data_table``; Design_cpSNRs also calls it directly.
 - ``get_simulated_data_table`` (whole blocks under the task's step budget and
   reward rules, measured like real data): the reward rate of fixed bounds in
   Figure02S01, Figure04, Figure04S01 and Figure05.
@@ -27,12 +27,10 @@ BLOCK_DEFAULTS, BLOCK_DEFAULTS_PD : dict
     predefined-bound (PD) tasks.
 """
 
-import os
-
 import numpy as np
 import pandas as pd
 
-from .data import WALL, apply_bias_corrections, get_bounds
+from .data import WALL, get_bounds
 
 MIN_BOUND = 0.03  # minimum allowed bound (prevents degenerate zero-bound trials)
 
@@ -177,7 +175,6 @@ def get_simulated_data_table(
     ndt_min=1,
     ndt_max=1,
     ndt_probs=None,
-    correct_bias=None,
     rng=None,
     block_defaults=BLOCK_DEFAULTS,
 ):
@@ -201,8 +198,6 @@ def get_simulated_data_table(
         generative_mean and bound_mean.
     num_trials : int
         Trials simulated per block before applying the step budget.
-    correct_bias : str, Path or None
-        Bias-correction file applied to the measured bounds (None = raw).
     rng : np.random.Generator or None
     block_defaults : dict
         Step budget and reward rules per block (BLOCK_DEFAULTS, or BLOCK_DEFAULTS_PD for the PD task).
@@ -271,6 +266,4 @@ def get_simulated_data_table(
     sim_table = pd.concat(dfs, ignore_index=True)
     sim_table["abs_bound"] = np.abs(sim_table["bound"])
     sim_table["wall_hit"] = sim_table["steps"].apply(lambda s: len(s) > 0 and bool(np.any(np.abs(s) >= WALL - 1e-9)))
-    if correct_bias and os.path.exists(correct_bias):
-        sim_table = apply_bias_corrections(sim_table, correct_bias)
     return sim_table
