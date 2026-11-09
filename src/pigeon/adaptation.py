@@ -20,6 +20,10 @@ Pipeline
    subject and block, the tau only for "good" fits: eligible, converged
    within the fit window (not censored at ``max_trial``), values elsewhere
    are NaN.
+6. ``fit_group_adaptation_tau`` — one tau per block from all subjects' single
+   trials (curves from step 1 with ``half_win=0, min_win=1``), with a subject
+   bootstrap. Figure 4 uses this: per-subject taus (steps 4-5) are not
+   recoverable at the task's effect sizes (see its docstring).
 
 Also ``get_sequential_bound_stats``: per-sequence trial-to-trial structure of
 |bound| (regression of the change on the previous value, SD, lag-1
@@ -104,6 +108,111 @@ def fit_exp_tau(trial_nums, z_vals, tau_max, min_valid=8):
         return tau, tau >= tau_max - 1e-6
     except (RuntimeError, ValueError, np.linalg.LinAlgError):  # the fit failed to converge
         return np.nan, False
+
+
+def _fit_pooled_exp(t, y, tau_max, tau_starts=(1.0, 5.0, 20.0, 100.0)):
+    """Least-squares A*exp(-t/tau)+C on pooled points, best of several starting taus (or NaNs)."""
+    late = y[t > np.median(t)]
+    C0 = float(np.mean(late)) if late.size else float(np.mean(y))
+    A0 = float(np.mean(y[t <= np.min(t) + 2]) - C0)
+    best_sse, best = np.inf, np.full(3, np.nan)
+    for tau0 in tau_starts:
+        try:
+            p, _ = curve_fit(
+                _exp_decay,
+                t,
+                y,
+                p0=[A0, min(tau0, tau_max), C0],
+                bounds=([-np.inf, 0.5, -np.inf], [np.inf, tau_max, np.inf]),
+                maxfev=5000,
+            )
+        except (RuntimeError, ValueError, np.linalg.LinAlgError):
+            continue
+        sse = float(np.sum((y - _exp_decay(t, *p)) ** 2))
+        if sse < best_sse:
+            best_sse, best = sse, p
+    return best
+
+
+def fit_group_adaptation_tau(trial_nums, curves, blocks, n_boot=1000, tau_max=400.0, ci=95.0, rng=None):
+    """
+    Fit one adaptation time constant per block to all subjects' single trials, with a subject bootstrap.
+
+    Per-subject tau fits are not recoverable at this task's effect sizes (an
+    initial offset of ~0.5-1 SD of the trial-to-trial spread, 40 trials): on
+    synthetic data a fit to the ±3-trial smoothed curve returns tau near 5
+    whatever the true value, a fit to single trials is wide and biased low, and
+    either hits the 40-trial window for a quarter of subjects, whose exclusion
+    then selects fast fits. Pooling the subjects' single trials and fitting
+    ``A*exp(-t/tau) + C`` once per block avoids both the smoothing and the
+    selection; the subject bootstrap gives its uncertainty.
+
+    Parameters
+    ----------
+    trial_nums : (max_trial,) array
+        Trial numbers (x-values) of ``curves``.
+    curves : (n_subjects, max_trial, n_blocks) array
+        Single-trial values per subject: compute_per_subject_curves_with_nulls with
+        ``half_win=0, min_win=1`` (z-scored per subject x block by default). NaN =
+        no trial at that trial number.
+    blocks : list of int
+        Block labels of the last axis of ``curves`` (index of the output).
+    n_boot : int
+        Subject-resampling bootstraps per block. Default 1000.
+    tau_max : float
+        Upper limit on tau (trials). Default 400 (10x a 40-trial window): a decay
+        that slow is a straight line over the window, so a tau at the limit means
+        "no curvature resolved", not a measurement.
+    ci : float
+        Width of the percentile bootstrap interval (%). Default 95.
+    rng : np.random.Generator or None
+        Generator for the bootstrap; default ``np.random.default_rng()``.
+
+    Returns
+    -------
+    pd.DataFrame indexed by block, with columns
+        ``n_subjects``, ``n_trials``  : subjects and single trials in the fit
+        ``A``, ``tau``, ``C``          : the pooled fit (A = offset at t = 0 above the asymptote C)
+        ``A_lo``, ``A_hi``, ``tau_lo``, ``tau_hi`` : percentile bootstrap interval
+        ``tau_at_limit``              : fraction of bootstraps with tau at ``tau_max``
+        ``n_boot_failed``             : bootstraps whose fit failed (left out of the interval)
+    """
+    rng = np.random.default_rng() if rng is None else rng
+    t_grid = np.broadcast_to(np.asarray(trial_nums, float), curves.shape[:2])
+    q = [(100 - ci) / 2, 100 - (100 - ci) / 2]
+    rows = []
+    for bi, block in enumerate(blocks):
+        y_b = curves[:, :, bi]
+        lhas = np.any(np.isfinite(y_b), axis=1)
+        y_b, t_b = y_b[lhas], t_grid[lhas]
+        lok = np.isfinite(y_b)
+        A, tau, C = _fit_pooled_exp(t_b[lok], y_b[lok], tau_max)
+        boots = np.full((n_boot, 3), np.nan)
+        for kk in range(n_boot):
+            idx = rng.integers(len(y_b), size=len(y_b))
+            yb, tb = y_b[idx], t_b[idx]
+            lb = np.isfinite(yb)
+            boots[kk] = _fit_pooled_exp(tb[lb], yb[lb], tau_max)
+        lgood = np.isfinite(boots[:, 1])
+        A_lo, A_hi = np.percentile(boots[lgood, 0], q) if lgood.any() else (np.nan, np.nan)
+        tau_lo, tau_hi = np.percentile(boots[lgood, 1], q) if lgood.any() else (np.nan, np.nan)
+        rows.append(
+            {
+                "block": block,
+                "n_subjects": int(lhas.sum()),
+                "n_trials": int(lok.sum()),
+                "A": A,
+                "tau": tau,
+                "C": C,
+                "A_lo": A_lo,
+                "A_hi": A_hi,
+                "tau_lo": tau_lo,
+                "tau_hi": tau_hi,
+                "tau_at_limit": float(np.mean(boots[lgood, 1] >= tau_max - 1e-6)) if lgood.any() else np.nan,
+                "n_boot_failed": int((~lgood).sum()),
+            }
+        )
+    return pd.DataFrame(rows).set_index("block")
 
 
 def compute_per_subject_curves_with_nulls(

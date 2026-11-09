@@ -12,6 +12,7 @@ import pandas as pd
 from pigeon.adaptation import (
     between_block_significance,
     compute_per_subject_curves_with_nulls,
+    fit_group_adaptation_tau,
     get_post_error_bound_effect,
     get_sequential_bound_stats,
 )
@@ -131,3 +132,60 @@ def test_apply_quality_filter_keeps_wall_hits_and_short_trials():
     _, curves_all, _, _ = compute_per_subject_curves_with_nulls(d, 10, [1], n_perm=2, apply_quality_filter=False)
     # The z-scored curves differ because the kept trials differ.
     assert not np.allclose(curves_std, curves_all, equal_nan=True)
+
+
+def _decay_table(rng, tau, A, n_subj=40, n_trials=60, drop=0.1):
+    """Single-trial values A*exp(-t/tau) + N(0, 1) per subject (block 1), with some trials missing."""
+    rows = []
+    for subj in range(n_subj):
+        t = np.arange(1, n_trials + 1)
+        t = t[rng.random(n_trials) > drop]
+        rows.append(
+            pd.DataFrame(
+                {
+                    "subject_index": subj,
+                    "block_index": 1,
+                    "trial_number": t,
+                    "abs_bound": A * np.exp(-t / tau) + rng.standard_normal(len(t)),
+                }
+            )
+        )
+    return pd.concat(rows, ignore_index=True)
+
+
+def _single_trial_curves(d, max_trial=40):
+    trial_nums, curves, _, _ = compute_per_subject_curves_with_nulls(
+        d, max_trial, [1], half_win=0, min_win=1, n_perm=1, zscore=False, apply_quality_filter=False
+    )
+    return trial_nums, curves
+
+
+def test_fit_group_adaptation_tau_recovers_tau():
+    """The pooled single-trial fit recovers a planted tau, and its bootstrap interval covers it."""
+    rng = np.random.default_rng(1)
+    for tau in (3.0, 12.0):
+        trial_nums, curves = _single_trial_curves(_decay_table(rng, tau, A=1.0))
+        assert np.all(np.isfinite(curves[np.isfinite(curves)]))
+        fit = fit_group_adaptation_tau(trial_nums, curves, [1], n_boot=200, rng=np.random.default_rng(2)).loc[1]
+        assert fit.n_subjects == 40 and fit.n_boot_failed == 0
+        assert fit.tau_lo < tau < fit.tau_hi
+        assert abs(np.log(fit.tau / tau)) < np.log(1.6)
+        assert fit.A_lo > 0
+
+
+def test_fit_group_adaptation_tau_flat_data():
+    """With no adaptation the offset's interval covers 0 (tau is then unconstrained)."""
+    rng = np.random.default_rng(3)
+    trial_nums, curves = _single_trial_curves(_decay_table(rng, 5.0, A=0.0))
+    fit = fit_group_adaptation_tau(trial_nums, curves, [1], n_boot=200, rng=np.random.default_rng(4)).loc[1]
+    assert fit.A_lo < 0 < fit.A_hi
+
+
+def test_fit_group_adaptation_tau_reproducible():
+    """Same seed, same interval."""
+    rng = np.random.default_rng(5)
+    trial_nums, curves = _single_trial_curves(_decay_table(rng, 6.0, A=1.0, n_subj=15))
+    a, b = (
+        fit_group_adaptation_tau(trial_nums, curves, [1], n_boot=50, rng=np.random.default_rng(6)) for _ in range(2)
+    )
+    pd.testing.assert_frame_equal(a, b)
