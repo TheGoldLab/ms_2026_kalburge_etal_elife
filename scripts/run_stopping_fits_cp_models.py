@@ -26,8 +26,10 @@ on-screen positions (and so the SNR change in MXSC) are untouched.
 
 Search: every fit runs from the three starting knees (pigeon.stopping.KNEE_STARTS)
 plus a warm start from the model nested in it (b from a; d and e from b at the
-best D), keeping the best, so no model fits worse than its nested one and all
-D values get the same search.
+best D), keeping the best, so no model's penalized objective is worse than its
+nested one's and all D values get the same search. (The NLL alone can be: the
+fits minimize NLL plus the smoothing penalty on the slopes, so a richer model
+can trade a little NLL for a smaller penalty; see pigeon.cp_models.)
 
 Writes data/processed/stopping_fits_<cp|rc>_models_<model>.pkl (one row per
 subject x block; ``lag`` column; ramp fits with a non-default length are named

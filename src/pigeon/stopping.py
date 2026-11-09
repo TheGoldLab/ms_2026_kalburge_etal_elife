@@ -84,14 +84,22 @@ it the integrand is ~0 (bound crossed earlier) or constant (only guesses can
 commit). Lapses mix the choice with 1/2; each trial's likelihood
 averages over NDT.
 
-**Wall-hit trials.** Once the pigeon reaches the wall (first step w with
-|x_w| >= WALL) it stays at the edge until the key press, so a long RT after
-that carries no information about stopping. A wall trial whose response came
-later than any NDT allows (RT > w + max(ndt_values) + 1) contributes
-``S_{w-1}`` (no commit before the wall) times the choice probability at the
-wall; wall trials answered within that window use the ordinary likelihood.
-(Censoring per NDT value instead lets the censored mass compete with point
-probabilities and biases NDT and the bound upward.)
+**Wall-hit trials.** The task clamps the displayed position at +/-WALL while
+the underlying walk continues, so once the pigeon reaches the wall (first step
+w with |x_w| >= WALL) it sits at the edge until the walk turns back (in ~5% of
+OL/MX wall trials it leaves the edge again before the key press). A long RT
+after the wall is treated as carrying no information about when the subject
+committed: a wall trial whose response came later than any NDT allows
+(RT > w + max(ndt_values) + 1) contributes ``S_{w-1}`` (no commit before the
+wall) times the choice probability at the wall; wall trials answered within
+that window use the ordinary likelihood. This censored term is an
+approximation, not a probability under the generative model: ``S_{w-1}``
+also contains the commits at steps w..w + max(ndt_values) - min(ndt_values)
+that would have produced an early response, so it overstates the censored
+outcome's probability (most for bounds near the wall). It applies to 0.6-0.8%
+of OL/MX trials and ~0.1% of MXSC/RC trials. (Censoring per NDT value
+instead lets the censored mass compete with point probabilities and biases
+NDT and the bound upward.)
 
 Fitting
 -------
@@ -1612,10 +1620,9 @@ def _params_from_fits(fit_rows, knots=KNOTS):
     for name in POST_PARAMS:
         if f"{name}_post" in f:
             params[f"{name}_post"] = np.where(np.isfinite(f[f"{name}_post"]), f[f"{name}_post"], f[name])
-    if "slope_post" in f:
-        params["slope_post"] = np.nan_to_num(f["slope_post"].to_numpy(float), nan=0.0)
-    if "slope_pre" in f:
-        params["slope_pre"] = np.nan_to_num(f["slope_pre"].to_numpy(float), nan=0.0)
+    for name in _POST_ONLY:
+        if name in f:
+            params[name] = np.nan_to_num(f[name].to_numpy(float), nan=0.0)
     params["sensory_std"] = float(f["sensory_std"].iloc[0])
     ndt_cols = sorted((c for c in f.columns if c.startswith("ndt_p")), key=lambda c: int(c[5:]))
     params["ndt_probs"] = f[ndt_cols].iloc[0].to_numpy(float)
@@ -1632,7 +1639,14 @@ def _params_from_fits(fit_rows, knots=KNOTS):
 
 
 def get_commit_type_probabilities(
-    data_table, fits, group_col="condition", knots=KNOTS, ndt_values=NDT_VALUES, n_quad=24, wall=WALL
+    data_table,
+    fits,
+    group_col="condition",
+    knots=KNOTS,
+    ndt_values=NDT_VALUES,
+    n_quad=24,
+    wall=WALL,
+    pre_slope_anchor="change_point",
 ):
     """
     Posterior probability that each trial's commit was a guess, under the fitted model.
@@ -1650,8 +1664,9 @@ def get_commit_type_probabilities(
         optional ``change_point``). Trials need not be the ones fit.
     fits : pd.DataFrame
         Output of fit_stopping_models with the same grouping.
-    group_col, knots, ndt_values, n_quad, wall
-        As in fit_stopping_model.
+    group_col, knots, ndt_values, n_quad, wall, pre_slope_anchor
+        As in fit_stopping_model; ``pre_slope_anchor`` must be the one the
+        fits were made with (fit tables do not record it).
 
     Returns
     -------
@@ -1659,7 +1674,7 @@ def get_commit_type_probabilities(
     and subjects or groups without a fit.
     """
     out = pd.Series(np.nan, index=data_table.index, name="p_guess")
-    for d, args, kwargs in _subject_likelihood_inputs(data_table, fits, group_col, knots):
+    for d, args, kwargs in _subject_likelihood_inputs(data_table, fits, group_col, knots, pre_slope_anchor):
         lik, lik_guess, lik_wall = _trial_likelihood(
             *args, **kwargs, ndt_values=ndt_values, n_quad=n_quad, wall=wall, return_parts=True
         )
@@ -1669,7 +1684,7 @@ def get_commit_type_probabilities(
     return out
 
 
-def _subject_likelihood_inputs(data_table, fits, group_col, knots):
+def _subject_likelihood_inputs(data_table, fits, group_col, knots, pre_slope_anchor="change_point"):
     """Per subject with fits: (trials, positional args, keyword args) for _trial_likelihood."""
     for subject, d in data_table.groupby("subject_index"):
         f = fits[(fits["subject_index"] == subject) & fits["bound_scale"].notna()]
@@ -1683,19 +1698,30 @@ def _subject_likelihood_inputs(data_table, fits, group_col, knots):
         q = {name: np.broadcast_to(np.asarray(p[name], float), (G,)) for name in GROUP_PARAMS}
         for name in POST_PARAMS:
             q[f"{name}_post"] = np.broadcast_to(np.asarray(p.get(f"{name}_post", p[name]), float), (G,))
-        q["slope_post"] = np.broadcast_to(np.asarray(p.get("slope_post", 0.0), float), (G,))
-        q["slope_pre"] = np.broadcast_to(np.asarray(p.get("slope_pre", 0.0), float), (G,))
+        for name in _POST_ONLY:
+            q[name] = np.broadcast_to(np.asarray(p.get(name, 0.0), float), (G,))
         q["sensory_std"] = p["sensory_std"]
         q["log_h"] = np.atleast_2d(p.get("log_h", np.zeros(len(knots))))
         q["log_g"] = np.atleast_2d(p.get("log_g", np.zeros(len(knots))))
         if "knee" in p:
             for name in KNEE_PARAMS:
                 q[name] = p[name]
-        yield d, (x, lens, choice_pm, group_idx, post_mask, q, knots), {"ndt_probs": p["ndt_probs"]}
+        yield (
+            d,
+            (x, lens, choice_pm, group_idx, post_mask, q, knots),
+            {"ndt_probs": p["ndt_probs"], "pre_slope_anchor": pre_slope_anchor},
+        )
 
 
 def get_choice_probabilities(
-    data_table, fits, group_col="condition", knots=KNOTS, ndt_values=NDT_VALUES, n_quad=24, wall=WALL
+    data_table,
+    fits,
+    group_col="condition",
+    knots=KNOTS,
+    ndt_values=NDT_VALUES,
+    n_quad=24,
+    wall=WALL,
+    pre_slope_anchor="change_point",
 ):
     """
     Model probability of a rightward choice on each trial, given its trajectory and RT.
@@ -1713,8 +1739,9 @@ def get_choice_probabilities(
         optional ``change_point``).
     fits : pd.DataFrame
         Output of fit_stopping_models with the same grouping.
-    group_col, knots, ndt_values, n_quad, wall
-        As in fit_stopping_model.
+    group_col, knots, ndt_values, n_quad, wall, pre_slope_anchor
+        As in fit_stopping_model; ``pre_slope_anchor`` must be the one the
+        fits were made with (fit tables do not record it).
 
     Returns
     -------
@@ -1723,7 +1750,7 @@ def get_choice_probabilities(
     """
     out = pd.Series(np.nan, index=data_table.index, name="p_right")
     for d, (x, lens, _, group_idx, post_mask, q, knots_), kwargs in _subject_likelihood_inputs(
-        data_table, fits, group_col, knots
+        data_table, fits, group_col, knots, pre_slope_anchor
     ):
         common = dict(ndt_values=ndt_values, n_quad=n_quad, wall=wall, **kwargs)
         ones = np.ones(len(lens))
@@ -1810,6 +1837,7 @@ def simulate_stopping_data_table(
     max_steps=200,
     wall=WALL,
     rng=None,
+    pre_slope_anchor="change_point",
 ):
     """
     Simulate each subject's trials from their fitted stopping-model parameters.
@@ -1835,6 +1863,9 @@ def simulate_stopping_data_table(
     num_reps : int
     max_steps, wall : see simulate_stopping_trials.
     rng : np.random.Generator or None
+    pre_slope_anchor : {'change_point', 'start'} or int
+        Form of ``slope_pre``; must be the one the fits were made with (fit
+        tables do not record it).
 
     Returns
     -------
@@ -1889,6 +1920,7 @@ def simulate_stopping_data_table(
             max_steps=max_steps,
             wall=wall,
             rng=rng,
+            pre_slope_anchor=pre_slope_anchor,
             **post,
         )
         sim.insert(0, "subject_index", subject)

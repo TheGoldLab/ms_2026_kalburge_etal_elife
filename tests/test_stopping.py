@@ -675,3 +675,125 @@ def test_profile_holds_a_log_ratio_and_costs_likelihood_away_from_the_fit():
     q = away["params"].set_index("group")["bound_scale"]
     assert abs(q.B3 / q.B1 - 1.0) < 1e-9
     assert away["objective"] > free["objective"] + 2
+
+
+# ── Likelihood normalization and agreement with the simulator ────────────────────────────────────
+
+_KNEE_TRUE = {**TRUE, "sensory_std": 0.05, "log_h_start": 0.4, "knee": 4.0, "late_slope": -0.04}
+
+
+def _path_outcome_liks(path, params, rts, change_point=0, **kw):
+    """Likelihood of every (RT, choice) in ``rts`` x {0, 1} for one fixed on-screen path."""
+    rows = [
+        {"steps": path[:rt], "choice": c, "block_index": 1, "change_point": float(change_point)}
+        for rt in rts
+        for c in (0.0, 1.0)
+    ]
+    d = pd.DataFrame(rows)
+    return np.array([np.exp(-stopping_model_nll(d.iloc[[i]], params, **kw)) for i in range(len(d))])
+
+
+def test_likelihood_sums_to_one_over_outcomes():
+    """
+    For a fixed path that never reaches the wall, the likelihoods of all (RT, choice) outcomes sum to 1
+    (to the quadrature error), with and without sensory noise.
+    """
+    walk = np.concatenate([[0.0], np.cumsum(np.random.default_rng(0).normal(0.02, 0.1, 60))]).clip(-0.7, 0.7)
+    for sig in (0.0, 0.05):
+        params = {**_KNEE_TRUE, "sensory_std": sig, "ndt_probs": NDT_PROBS}
+        total = _path_outcome_liks(walk, params, range(1, len(walk) + 1)).sum()
+        assert total == pytest.approx(1.0, abs=2e-4)
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        {},
+        {"change_point": 8, "bound_scale_post": 0.12, "guess_rate_post": 0.1},
+        {"change_point": 8, "bound_scale_post": 0.14, "slope_pre": 0.1, "pre_slope_anchor": 3},
+        {"change_point": 8, "bound_scale_post": 0.14, "extra_late_slope": -0.08},
+        {"change_point": 8, "bound_scale_post": 0.16, "slope_post": -0.06},
+    ],
+    ids=["plain", "step_post_guess", "ramp", "collapse", "slope_post"],
+)
+def test_likelihood_matches_simulated_outcome_frequencies(case):
+    """
+    On a deterministic path (step SD 0, rightward walks), the frequencies of (RT, choice) among trials from
+    simulate_stopping_trials match the likelihood of each outcome (chi-square over the common cells).
+    """
+    case = dict(case)
+    anchor = case.pop("pre_slope_anchor", "change_point")
+    n, mu = 200_000, 0.025
+    sim_params = {k: v for k, v in _KNEE_TRUE.items() if k not in KNEE_PARAMS}
+    knee_shape = tuple(_KNEE_TRUE[k] for k in KNEE_PARAMS)
+    sim = simulate_stopping_trials(
+        n,
+        mu,
+        0.0,
+        **sim_params,
+        knee_shape=knee_shape,
+        ndt_probs=NDT_PROBS,
+        max_steps=60,
+        pre_slope_anchor=anchor,
+        rng=np.random.default_rng(3),
+        **case,
+    )
+    first = np.array([s[1] if len(s) > 1 else 0.0 for s in sim["steps"]])
+    # Anticipations (RT 1) have no step to show the walk's sign; half of them belong to rightward walks.
+    denom = (first > 0).sum() + (first == 0).sum() / 2
+    counts = sim[first > 0].groupby(["RT", "choice"]).size()
+    counts = counts[counts.index.get_level_values("RT") <= 30]
+    path = np.concatenate([[0.0], np.cumsum(np.full(60, mu))])
+    params = {**_KNEE_TRUE, "ndt_probs": NDT_PROBS, **{k: v for k, v in case.items() if k != "change_point"}}
+    rts = sorted(set(counts.index.get_level_values("RT")))
+    liks = _path_outcome_liks(path, params, rts, case.get("change_point", 0), pre_slope_anchor=anchor)
+    expected = pd.Series(liks * denom, index=pd.MultiIndex.from_product([rts, [0.0, 1.0]], names=["RT", "choice"]))
+    observed = counts.reindex(expected.index, fill_value=0)
+    keep = expected > 20
+    chi2 = (((observed - expected) ** 2 / expected)[keep]).sum()
+    # About 1 per cell under the null; 2 per cell allows for the tail approximation of the integration window.
+    assert chi2 < 2.0 * keep.sum() + 10
+    assert observed[keep].sum() / denom == pytest.approx(expected[keep].sum() / denom, abs=0.005)
+
+
+def test_trial_helpers_keep_ramp_and_extra_late_slope():
+    """
+    get_choice_probabilities and get_commit_type_probabilities evaluate the same model as stopping_model_nll for
+    fits with a ramp (integer pre_slope_anchor) and an extra late slope (fit-table round trip).
+    """
+    trials = _sim(400, 0.02, 11, change_point=8, bound_scale_post=0.14, knee_shape=(0.3, 4.0, -0.03))
+    trials = trials.assign(subject_index=1, condition="B3")
+    params = {
+        **TRUE,
+        "ndt_probs": NDT_PROBS,
+        "log_h_start": 0.3,
+        "knee": 4.0,
+        "late_slope": -0.03,
+        "bound_scale_post": 0.14,
+        "slope_pre": 0.08,
+        "extra_late_slope": -0.06,
+    }
+    fit_row = {k: v for k, v in params.items() if k != "ndt_probs"}
+    fits = pd.DataFrame(
+        [
+            {
+                "subject_index": 1,
+                "group": "B3",
+                **fit_row,
+                "guess_rate_post": TRUE["guess_rate"],
+                "ndt_p1": NDT_PROBS[0],
+                "ndt_p2": NDT_PROBS[1],
+            }
+        ]
+    )
+    kw = {"group_col": "condition", "pre_slope_anchor": 5}
+    p_right = get_choice_probabilities(trials, fits, **kw)
+    right, left = trials.assign(choice=1.0), trials.assign(choice=0.0)
+    lik = lambda d: np.exp(
+        [-stopping_model_nll(d.iloc[[i]], params, group_col="condition", pre_slope_anchor=5) for i in range(len(d))]
+    )
+    np.testing.assert_allclose(
+        p_right.to_numpy()[:40], (lik(right[:40]) / (lik(right[:40]) + lik(left[:40]))), rtol=1e-9
+    )
+    p_guess = get_commit_type_probabilities(trials, fits, **kw)
+    assert p_guess.notna().all() and p_guess.between(0, 1).all()
