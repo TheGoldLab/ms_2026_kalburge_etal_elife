@@ -298,3 +298,22 @@ def test_best_rc_switch_bounds_rank_optimal_form_and_flat():
     rho_form = r["form"][0]["rho"]
     assert r["rho_optimal"] >= rho_form - 1e-9 >= r["rho_flat"] - 2e-9
     assert r["form"][0]["slope"] < 0  # falling reward: the bound comes down toward the switch
+
+
+def test_rc_solution_is_converged_in_the_position_grid(monkeypatch):
+    """
+    Halving the position grid spacing changes neither the optimal reward rate (to 1e-5) nor the optimal
+    bound (by more than a few grid steps), for rising and falling reward switches.
+    """
+    import pigeon.ideal_observer as io
+
+    out = {}
+    for n in (io.X_POINTS, 2 * io.X_POINTS - 1):
+        monkeypatch.setattr(io, "X_POINTS", n)
+        io._rc_grid.cache_clear()
+        out[n] = [io.get_optimal_bounds(pre, post, 12) for pre, post in (((1, 1), (3, 3)), ((3, 3), (1, 1)))]
+    io._rc_grid.cache_clear()
+    (a, b) = out.values()
+    for (rho_a, bound_a), (rho_b, bound_b) in zip(a, b):
+        assert rho_a == pytest.approx(rho_b, abs=1e-5)
+        np.testing.assert_allclose(bound_a, bound_b, atol=0.005)
