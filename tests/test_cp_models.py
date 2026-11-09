@@ -59,7 +59,7 @@ def test_pooled_gain_sum_ci_and_aic():
     r = get_pooled_ll_gain(c, "step", "none", n_boot=2000, rng=np.random.default_rng(0))
     assert r["gain"] == pytest.approx(10.0)
     assert r["n_better"] == 2 and r["extra_params"] == 2
-    assert r["aic_gain"] == pytest.approx(10.0 - 6)
+    assert r["aic_gain"] == pytest.approx(2 * (10.0 - 6))
     assert r["ci"][0] <= 10.0 <= r["ci"][1]
 
 

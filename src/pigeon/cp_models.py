@@ -173,7 +173,7 @@ def get_pooled_ll_gain(comparison: pd.DataFrame, model: str, reference: str, n_b
     dict
         ``gain`` (summed LL gain), ``ci`` (2.5th and 97.5th bootstrap percentiles), ``n``,
         ``n_better`` (subjects with gain > 0), ``extra_params`` (per subject),
-        ``aic_gain`` (gain - extra parameters, summed: > 0 favors ``model`` by AIC) and
+        ``aic_gain`` (summed AIC difference, 2 * (gain - extra parameters): > 0 favors ``model``) and
         ``per_subject`` (the gains).
     """
     if rng is None:
@@ -188,7 +188,7 @@ def get_pooled_ll_gain(comparison: pd.DataFrame, model: str, reference: str, n_b
         "n": len(v),
         "n_better": int((v > 0).sum()),
         "extra_params": float(extra.median()),
-        "aic_gain": float((v - extra.to_numpy()).sum()),
+        "aic_gain": float(2 * (v - extra.to_numpy()).sum()),
         "per_subject": d,
     }
 
