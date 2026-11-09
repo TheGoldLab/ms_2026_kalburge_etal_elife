@@ -819,3 +819,24 @@ def test_warm_start_into_a_wider_ndt_support_or_more_shapes():
     for kw in ({"ndt_values": (1, 2, 3)}, {"time_course_col": "snr_level"}):
         warm = fit_stopping_model(d, group_col="condition", start_fit=rows, knee_starts=(), max_evals=1, **kw)
         assert warm["nll"] < ref + 0.01
+
+
+def test_wider_ndt_support_scores_wall_trials_like_the_main_model():
+    """
+    The wall-censoring window does not follow ndt_values, so NDT {1, 2, 3} with no weight on 3 gives the main
+    model's likelihood, including for wall trials answered 3 and 4 steps after the wall.
+    """
+    d = simulate_stopping_trials(
+        400, 0.15, 0.3, 0.4, 0.35, guess_rate=0.02, ndt_probs=NDT_PROBS, rng=np.random.default_rng(43)
+    )
+    lw = d["wall_hit"].to_numpy()
+    assert lw.sum() > 40
+    # Late responses at the wall: hold the last position for 1 or 2 extra frames.
+    steps = d["steps"].tolist()
+    for i in np.flatnonzero(lw):
+        steps[i] = np.append(steps[i], np.repeat(steps[i][-1], 1 + i % 2))
+    d["steps"] = pd.Series(steps, index=d.index, dtype=object)
+    params = {**TRUE, "bound_scale": 0.4, "bound_cv": 0.35}
+    main = stopping_model_nll(d, {**params, "ndt_probs": NDT_PROBS}, group_col=None)
+    wide = stopping_model_nll(d, {**params, "ndt_probs": (*NDT_PROBS, 0.0)}, group_col=None, ndt_values=(1, 2, 3))
+    assert wide == pytest.approx(main, abs=1e-9)

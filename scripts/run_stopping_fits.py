@@ -42,7 +42,9 @@ Variants that contain main (ndt123, tc_by_snr, per_block_tc) also start from eac
 subject's main fit (``warm_from``; data/processed/stopping_fits_main.pkl must exist),
 on top of the three starting knees. Without it, ndt123 (default start: NDT 1/2/3
 equally likely) ended worse than main, which it contains, in about half the subjects
-(by up to 24 log-likelihood units), inflating main's AIC advantage in Figure03S01.
+(by up to 24 log-likelihood units), inflating main's AIC advantage in Figure03S01. Part of that gap
+was the wall-censoring window, which then followed ndt_values; it is now fixed at
+main's (stopping.WALL_WINDOW), so ndt123 scores the same trials as main.
 """
 
 import sys

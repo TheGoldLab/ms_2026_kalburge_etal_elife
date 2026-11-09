@@ -88,7 +88,7 @@ averages over NDT.
 the underlying walk continues, so once the pigeon reaches the wall (first step
 w with |x_w| >= WALL) it sits at the edge until the walk turns back (in ~5% of
 OL/MX wall trials it leaves the edge again before the key press). Wall trials
-answered within the NDT window (RT <= w + max(ndt_values) + 1) use the ordinary
+answered within the NDT window (RT <= w + WALL_WINDOW, i.e. w + 3) use the ordinary
 likelihood. For a wall trial answered later than that, only the part of the
 trial up to the wall is used: it contributes ``S_{w-1}`` (no commit before the
 wall) times the choice probability at the wall, and the wait at the wall is
@@ -100,7 +100,13 @@ than ``S_{w-1}`` at the main fits (some ~0; summed over subjects about -520 OL
 and -330 MX log-likelihood units), so using it would let these trials pull the
 bound and its CV upward. Censored trials are 0.55% of OL and 1.1% of MX trials
 (main-fit trial sets; 45/60 and 37/60 subjects have at least one) and ~0.1% of
-MXSC/RC trials.
+MXSC/RC trials. The window is fixed at the main model's NDT support
+(``WALL_WINDOW``) rather than following ``ndt_values``, so a fit with a wider
+NDT support scores the same trials the same way and contains the main model.
+Letting it follow ``ndt_values`` = (1, 2, 3) moved trials answered at w + 4
+out of the censored set and cost the main parameters about 310 OL and 180 MX
+log-likelihood units summed over subjects, which the extra NDT value cannot
+recover.
 
 Fitting
 -------
@@ -136,6 +142,8 @@ from .data import WALL, get_bounds, get_data_table, get_good_trial_array
 from .path_defaults import RAW_DATA_DIR
 
 NDT_VALUES = (1, 2)
+# Steps after the first wall step within which a response uses the ordinary likelihood (see module docstring).
+WALL_WINDOW = max(NDT_VALUES) + 1
 KNOTS = (1, 6, 16)
 ANCHOR = 6  # knot where h = 1, so bound_scale is the mean bound there
 GROUP_PARAMS = ("bound_scale", "bound_cv", "guess_rate", "lapse_rate", "anticipation_rate")
@@ -685,7 +693,7 @@ def _trial_likelihood_padded(
 
     at_wall = ax >= wall - 1e-9
     wall_step = np.where(at_wall.any(axis=1), at_wall.argmax(axis=1), L)
-    lw = lens > wall_step + max(ndt_values) + 1
+    lw = lens > wall_step + WALL_WINDOW
 
     lik = np.zeros(n)
     if lw.any():
