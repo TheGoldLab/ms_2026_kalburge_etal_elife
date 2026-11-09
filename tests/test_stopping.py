@@ -31,7 +31,6 @@ from pigeon.stopping import (
     get_commit_type_probabilities,
     get_guess_share,
     get_pivot_at_limit,
-    get_pivot_change_tests,
     get_pivot_edge_fit,
     simulate_stopping_data_table,
     simulate_stopping_trials,
@@ -820,37 +819,3 @@ def test_warm_start_into_a_wider_ndt_support_or_more_shapes():
     for kw in ({"ndt_values": (1, 2, 3)}, {"time_course_col": "snr_level"}):
         warm = fit_stopping_model(d, group_col="condition", start_fit=rows, knee_starts=(), max_evals=1, **kw)
         assert warm["nll"] < ref + 0.01
-
-
-def test_get_pivot_change_tests_flags_real_changes_only():
-    """
-    Subjects whose pivot bound doubles are flagged and those with no change mostly are not;
-    the change is a log ratio; subjects missing a group or with too few refits are left out.
-    """
-    rng = np.random.default_rng(0)
-    n_sub, n_rep, sd = 60, 10, 0.1
-    true_from = rng.uniform(0.1, 0.5, n_sub)
-    true_to = np.where(np.arange(n_sub) < 20, 2 * true_from, true_from)
-    fits, boot = [], []
-    for s in range(n_sub):
-        for grp, tb in (("B1", true_from[s]), ("B2", true_to[s])):
-            est = tb * np.exp(rng.normal(0, sd))
-            fits.append({"subject_index": s, "group": grp, "bound_scale": est})
-            n_ok = 2 if (s == 59 and grp == "B2") else n_rep
-            for rr in range(n_rep):
-                boot.append(
-                    {
-                        "subject_index": s,
-                        "group": grp,
-                        "success": rr < n_ok,
-                        "bound_scale_fit": est * np.exp(rng.normal(0, sd)),
-                    }
-                )
-    fits = pd.DataFrame(fits)
-    fits = fits[~((fits["subject_index"] == 58) & (fits["group"] == "B2"))]  # subject 58: no B2 fit
-    res = get_pivot_change_tests(fits, pd.DataFrame(boot), "B1", "B2")
-    assert 58 not in res.index and 59 not in res.index and len(res) == 58
-    assert res.loc[:19, "changed"].all()
-    assert res.loc[20:, "changed"].sum() <= 2
-    assert np.allclose(res["log_change"], np.log(res["pivot_to"] / res["pivot_from"]))
-    assert np.all((res["p_fdr"] >= res["p"]) & (res["df"] > 0))

@@ -10,11 +10,8 @@ import numpy as np
 import pandas as pd
 
 from pigeon.adaptation import (
-    between_block_significance,
     compute_per_subject_curves_with_nulls,
     fit_group_adaptation_tau,
-    fit_subject_adaptation_amplitude,
-    get_amplitude_split_half_reliability,
     get_post_error_bound_effect,
     get_sequential_bound_stats,
 )
@@ -105,11 +102,11 @@ def test_post_error_bound_effect_needs_previous_trial_and_errors():
 
 def test_apply_quality_filter_keeps_wall_hits_and_short_trials():
     """
-    apply_quality_filter=False keeps wall hits and DT = 1 trials (as the PD analysis needs), so a change carried
-    only by those trials becomes detectable.
+    apply_quality_filter=False keeps wall hits and DT = 1 trials (as the PD analysis needs), so the curves change
+    when only those trials carry a signal.
     """
     # One subject, two blocks; every other trial is a wall hit with DT = 1, and only those trials carry the
-    # between-block change. The standard filter drops them; apply_quality_filter=False keeps them.
+    # between-block shift. The standard filter drops them; apply_quality_filter=False keeps them.
     n = 40
     rows = []
     for block, shift in ((1, 0.0), (2, 0.3)):
@@ -127,9 +124,6 @@ def test_apply_quality_filter_keeps_wall_hits_and_short_trials():
             )
         )
     d = pd.concat(rows, ignore_index=True)
-    p_std, _ = between_block_significance(d, [1, 2])
-    p_all, sig_all = between_block_significance(d, [1, 2], apply_quality_filter=False)
-    assert p_std[0, 1] > 0.05 and p_all[0, 1] < 0.05 and sig_all[0, 1]
     _, curves_std, _, _ = compute_per_subject_curves_with_nulls(d, 10, [1], n_perm=2)
     _, curves_all, _, _ = compute_per_subject_curves_with_nulls(d, 10, [1], n_perm=2, apply_quality_filter=False)
     # The z-scored curves differ because the kept trials differ.
@@ -191,55 +185,3 @@ def test_fit_group_adaptation_tau_reproducible():
         fit_group_adaptation_tau(trial_nums, curves, [1], n_boot=50, rng=np.random.default_rng(6)) for _ in range(2)
     )
     pd.testing.assert_frame_equal(a, b)
-
-
-def _amplitude_curves(rng, A_true, tau=8.0, n_t=40, noise=1.0, miss=0.1):
-    """Single-trial curves C + A*exp(-t/tau) + noise, one block, a fraction of trials missing."""
-    t = np.arange(1, n_t + 1)
-    C = rng.normal(0, 0.3, len(A_true))
-    y = C[:, None] + A_true[:, None] * np.exp(-t / tau) + rng.normal(0, noise, (len(A_true), n_t))
-    y[rng.random(y.shape) < miss] = np.nan
-    return t, y[:, :, None], C
-
-
-def test_fit_subject_adaptation_amplitude_matches_lstsq_and_recovers_A():
-    """The closed form equals lstsq on each subject's finite trials, and A is unbiased across subjects."""
-    rng = np.random.default_rng(1)
-    A_true = rng.normal(1.0, 0.5, 400)
-    t, y, _ = _amplitude_curves(rng, A_true)
-    fit = fit_subject_adaptation_amplitude(t, y, [8.0], [1], list(range(400)))
-    for s in (0, 7, 123):
-        lok = np.isfinite(y[s, :, 0])
-        X = np.column_stack([np.ones(lok.sum()), np.exp(-t[lok] / 8.0)])
-        C_ls, A_ls = np.linalg.lstsq(X, y[s, lok, 0], rcond=None)[0]
-        assert np.isclose(fit.loc[(s, 1), "A"], A_ls) and np.isclose(fit.loc[(s, 1), "C"], C_ls)
-    err = fit["A"].to_numpy() - A_true
-    assert abs(err.mean()) < 0.1
-    # The regression SE matches the actual spread of the estimates.
-    assert 0.8 < err.std() / fit["A_se"].median() < 1.25
-
-
-def test_fit_subject_adaptation_amplitude_permutation_p():
-    """A large planted change gives small p; no change gives roughly uniform p; too few trials gives NaN."""
-    rng = np.random.default_rng(2)
-    A_true = np.r_[np.full(30, 3.0), np.zeros(200)]
-    t, y, _ = _amplitude_curves(rng, A_true, miss=0.0)
-    y[-1, 2:, 0] = np.nan  # 2 trials: no fit
-    perm = np.stack([rng.permuted(y, axis=1) for _ in range(199)])
-    fit = fit_subject_adaptation_amplitude(t, y, [8.0], [1], list(range(230)), perm_curves=perm)
-    p = fit["p_perm"].to_numpy()
-    assert np.all(p[:30] < 0.05)
-    assert 0.02 < np.mean(p[30:-1] < 0.05) < 0.1
-    assert np.isnan(fit["A"].iloc[-1]) and np.isnan(p[-1])
-
-
-def test_amplitude_split_half_reliability_separates_signal_from_noise():
-    """Real between-subject spread in A is reliable; equal A for everyone is not."""
-    rng = np.random.default_rng(3)
-    t, y_sig, _ = _amplitude_curves(rng, rng.normal(0, 2.0, 60), noise=0.5)
-    t, y_null, _ = _amplitude_curves(rng, np.ones(60), noise=0.5)
-    y = np.concatenate([y_sig, y_null], axis=2)
-    rel = get_amplitude_split_half_reliability(t, y, [8.0, 8.0], [1, 2], n_splits=50, rng=np.random.default_rng(0))
-    assert rel.loc[1, "reliability"] > 0.8
-    assert abs(rel.loc[2, "r_half"]) < 0.2
-    assert rel.loc[1, "n_subjects"] == 60
