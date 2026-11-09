@@ -908,13 +908,17 @@ def _prepare(data_table, group_col):
     return x, lens, choice_pm, group_values, group_idx, post_mask
 
 
-def _start_from_fit(fit_rows, group_values, tc_values, knots, anchor_idx):
+def _start_from_fit(fit_rows, group_values, tc_values, knots, anchor_idx, ndt_values=None):
     """
     Transformed-scale starting values (fit_stopping_model's ``start`` entries) from one subject's earlier fit rows.
 
     Per-group values follow ``group_values``; shapes follow ``tc_values`` when the
-    earlier fit has one row per (group, time-course value), else its groups. Entries
-    the earlier fit lacks are left out, so the caller's defaults stand.
+    earlier fit has one row per (group, time-course value); an earlier fit with one
+    shared shape starts every time-course value at that shape, else its groups' shapes
+    are used. NDT values of ``ndt_values`` that the earlier fit lacks start at a
+    negligible probability (the lower limit of their logit), so a fit with a wider NDT
+    support starts at the earlier fit's likelihood. Entries the earlier fit lacks are
+    left out, so the caller's defaults stand.
     """
     f = fit_rows.drop_duplicates("group").set_index("group").reindex(group_values)
     if f["bound_scale"].isna().any():
@@ -935,10 +939,19 @@ def _start_from_fit(fit_rows, group_values, tc_values, knots, anchor_idx):
             start[name] = np.nan_to_num(f[name].to_numpy(float))
     start["sensory_std"] = np.log(f["sensory_std"].to_numpy(float)[:1])
     ndt_cols = sorted((c for c in f.columns if c.startswith("ndt_p")), key=lambda c: int(c[5:]))
-    ndt_p = np.maximum(f[ndt_cols].iloc[0].to_numpy(float), 1e-12)
-    start["ndt_logits"] = np.log(ndt_p[1:]) - np.log(ndt_p[0])
+    if ndt_values is None:
+        ndt_values = [int(c[5:]) for c in ndt_cols]
+    ndt_p = np.array([f[f"ndt_p{v}"].iloc[0] if f"ndt_p{v}" in f else 0.0 for v in ndt_values], float)
+    if ndt_p[0] <= 0:
+        raise ValueError("start_fit has no probability on the first NDT value.")
+    # Missing (or zero) NDT values get the lowest logit the fit allows; the caller clips to the limits.
+    start["ndt_logits"] = np.log(np.maximum(ndt_p[1:], 1e-300)) - np.log(ndt_p[0])
     if tc_values is not None and "time_course_group" in fit_rows:
         shapes = fit_rows.drop_duplicates("time_course_group").set_index("time_course_group").reindex(tc_values)
+    elif (
+        tc_values is not None and all(c in f for c in KNEE_PARAMS) and len(f[list(KNEE_PARAMS)].drop_duplicates()) == 1
+    ):
+        shapes = f.iloc[[0] * len(tc_values)]
     else:
         shapes = f
     if all(c in shapes for c in KNEE_PARAMS) and shapes["knee"].notna().all():
@@ -1250,7 +1263,9 @@ def fit_stopping_model(
             start["knee"] = np.full(lay.n_shapes, float(knee0))
             x0s.append(lay.pack(start))
         if start_fit is not None:
-            start.update(_start_from_fit(start_fit, group_values, tc_values, knots, list(knots).index(anchor)))
+            start.update(
+                _start_from_fit(start_fit, group_values, tc_values, knots, list(knots).index(anchor), ndt_values)
+            )
             lo, hi = np.array(lay.limits()).T
             x0s.append(np.clip(lay.pack(start), lo, hi))
         if not x0s:

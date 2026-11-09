@@ -35,6 +35,12 @@ Variants (default: main):
     tc_by_snr       as main but one time-course shape per SNR (column
                     'snr_level', lo/hi; OL blocks 1-3 vs 4-6, MX trials by
                     SNR within the mixed blocks)
+
+Variants that contain main (ndt123, tc_by_snr, per_block_tc) also start from each
+subject's main fit (``warm_from``; data/processed/stopping_fits_main.pkl must exist),
+on top of the three starting knees. Without it, ndt123 (default start: NDT 1/2/3
+equally likely) ended worse than main, which it contains, in about half the subjects
+(by up to 24 log-likelihood units), inflating main's AIC advantage in Figure03S01.
 """
 
 import sys
@@ -51,10 +57,10 @@ DATASETS = {"OL": [1, 2, 3, 4, 5, 6], "MX": [1, 2, 3]}
 VARIANTS = {
     "main": {},
     "knots": {"time_course_form": "knots"},
-    "per_block_tc": {"time_course": "per_group"},
+    "per_block_tc": {"time_course": "per_group", "warm_from": "main"},
     "flat": {"time_course": "flat"},
     "shared_rates": {"shared_params": ("guess_rate", "lapse_rate", "anticipation_rate")},
-    "ndt123": {"ndt_values": (1, 2, 3)},
+    "ndt123": {"ndt_values": (1, 2, 3), "warm_from": "main"},
     "no_noise": {"fixed": {"sensory_std": 0.0}},
     "flat_guess_tc": {"time_course": "flat", "guess_time_course": "shared"},
     "knee_flat": {"time_course_form": "knee", "fixed": {"late_slope": 0.0}},
@@ -62,7 +68,7 @@ VARIANTS = {
     # quadrature degenerate, and at 3% of the bound the variability is far below one pigeon step.
     "fixed_cv": {"fixed": {"bound_cv": 0.03}},
     "mx_by_snr": {"group_col": "condition_snr", "tasks": ["MX"]},
-    "tc_by_snr": {"time_course_col": "snr_level"},
+    "tc_by_snr": {"time_course_col": "snr_level", "warm_from": "main"},
 }
 
 
@@ -80,12 +86,18 @@ def main(variants):
     for variant in variants:
         kwargs = dict(VARIANTS[variant])
         tasks = kwargs.pop("tasks", list(tables))
+        warm_from = kwargs.pop("warm_from", None)
+        warm = pd.read_pickle(OUT_DIR / f"stopping_fits_{warm_from}.pkl") if warm_from else None
         kwargs.setdefault("group_col", "condition")
         parts = []
         for task in tasks:
             d = tables[task]
             t0 = time.time()
-            f = fit_stopping_models(d, **kwargs).assign(task=task)
+            subject_kwargs = None
+            if warm is not None:
+                w = warm[warm["task"] == task]
+                subject_kwargs = {s: {"start_fit": rows} for s, rows in w.groupby("subject_index")}
+            f = fit_stopping_models(d, subject_kwargs=subject_kwargs, **kwargs).assign(task=task)
             n_bad = int((~f.groupby("subject_index").success.first()).sum())
             log(
                 f"{variant} {task}: {f.subject_index.nunique()} subjects in {(time.time() - t0) / 60:.1f} min; "

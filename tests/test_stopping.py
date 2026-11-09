@@ -797,3 +797,25 @@ def test_trial_helpers_keep_ramp_and_extra_late_slope():
     )
     p_guess = get_commit_type_probabilities(trials, fits, **kw)
     assert p_guess.notna().all() and p_guess.between(0, 1).all()
+
+
+def test_warm_start_into_a_wider_ndt_support_or_more_shapes():
+    """
+    A warm start from a main-form fit (NDT {1, 2}, one shared shape) begins a fit with NDT {1, 2, 3}, or with one
+    shape per value of another column, at that fit's likelihood, so a model that contains it cannot end worse.
+    """
+    d = pd.concat(
+        [
+            _sim(300, 0.02, 41).assign(condition="B1", snr_level="lo"),
+            _sim(300, 0.04, 42).assign(condition="B2", snr_level="hi"),
+        ],
+        ignore_index=True,
+    )
+    knee = {"log_h_start": 0.3, "knee": 4.0, "late_slope": -0.02}
+    rows = pd.DataFrame(
+        [{"group": g, **TRUE, **knee, "ndt_p1": NDT_PROBS[0], "ndt_p2": NDT_PROBS[1]} for g in ("B1", "B2")]
+    )
+    ref = stopping_model_nll(d, {**TRUE, **knee, "ndt_probs": NDT_PROBS}, group_col="condition")
+    for kw in ({"ndt_values": (1, 2, 3)}, {"time_course_col": "snr_level"}):
+        warm = fit_stopping_model(d, group_col="condition", start_fit=rows, knee_starts=(), max_evals=1, **kw)
+        assert warm["nll"] < ref + 0.01
