@@ -11,9 +11,6 @@ data/processed/*.log
 data/processed/backup_*/
 data/processed/stopping_fits_round*/
 
-# Generated PDFs of archived notebooks
-notebooks/archive/*.pdf
-
 # Manuscript and review documents kept beside the code (not code; shared separately)
 /*.docx
 /*.pdf
