@@ -12,7 +12,13 @@ stopping
     The trial-level stopping model (time-varying bound with trial-to-trial
     variability, sensory noise, guesses, anticipations and lapses; NDT
     marginalized): likelihood, fitting, simulation, and the paper's
-    stopping-model trial selection. The basis of Figures 3-6.
+    stopping-model trial selection. The basis of Figures 2S1-5 and 8, and of
+    the change-point model set (Figures 6 and 7).
+
+cp_models
+    Load and summarize the change-point model set (Figures 6 and 7 and their
+    supplements): model comparison, step timing, block parameters, incentives,
+    and the step-ratio null. Imported directly.
 
 adaptation
     Within-block adaptation curves and group tau (Figure 4) and the
@@ -25,7 +31,17 @@ simulation
 ideal_observer
     Reward-rate-optimal bounds by dynamic programming, including a reward that
     switches at a fixed step of every trial (design of the RC task; used by
-    Design_rcTask). Imported directly (`from pigeon.ideal_observer import ...`).
+    Design_rcTask), zero-SNR mixtures (Figure 5 Supplement 3) and the
+    change-point ideal observers (Figures 6 and 7). Imported directly
+    (`from pigeon.ideal_observer import ...`).
+
+incentives
+    Reward-rate moments of bound policies for an ideal participant and their
+    discriminability from the best policy (Figure 8). Imported directly.
+
+schematic
+    Schematic panels of the stopping model and the change-point models
+    (Figure 3 Supplement 1, Figure 6 Supplement 1). Imported directly.
 
 plotting
     Shared figure style (fonts, sizes, colors, panel letters, p and rho

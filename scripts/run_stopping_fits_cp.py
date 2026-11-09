@@ -1,8 +1,12 @@
 """Fit the stopping model (pigeon.stopping) to the change-point (MXSC) or reward-change (RC) cohort.
 
+Superseded: the earlier matched-block analysis of the change-point tasks, whose figures are now in
+notebooks/archive/ (Figures 6 and 7 use run_stopping_fits_cp_models.py). Kept for reference and
+because its cp_pivot_pair fits feed run_rc_power.py (Design_rcTask).
+
 Writes data/processed/stopping_fits_cp_<variant>.pkl (one row per subject x
-block) for the Figure 7 rebuild; with ``--task RC``, stopping_fits_rc_<variant>.pkl
-for Figure 6 (RC blocks numbered as MXSC's: 1/2 fixed low/high reward, 3/4
+block) for the matched-block analysis; with ``--task RC``, stopping_fits_rc_<variant>.pkl
+(RC blocks numbered as MXSC's: 1/2 fixed low/high reward, 3/4
 rising/falling; see pigeon.data.get_data_table). Every subject with all four blocks is fit
 jointly over them: block 1 (fixed low SNR), block 2 (fixed high SNR), block 3
 (LowHigh change point) and block 4 (HighLow change point). As in the OL/MX

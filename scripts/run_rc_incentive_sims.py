@@ -1,5 +1,8 @@
 """Reward-rate incentives for adjusting the bound around a reward change (RC task), per subject.
 
+Superseded: the earlier matched-block analysis of the change-point tasks, whose figures are now in
+notebooks/archive/ (Figures 6 and 7 use run_stopping_fits_cp_models.py). Kept for reference.
+
 The RC counterpart of run_cp_incentive_sims.py (Figure 7), for Figure 6. For each
 subject and change block (B3 rising reward, +1/-1 then +3/-3; B4 falling, the
 reverse), simulates the subject's own fitted stopping model for the MATCHED FIXED

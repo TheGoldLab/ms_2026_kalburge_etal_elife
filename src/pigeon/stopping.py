@@ -5,7 +5,8 @@ plus guesses, anticipations, and choice lapses.
 Fits *when* a subject commits and *which* side they choose from the pigeon's
 full on-screen path on every trial, instead of inferring one bound per trial
 and filtering out the trials that don't fit (DT cutoffs). The model of
-Figures 3-6; fits are made by the scripts in scripts/ (see the README).
+Figures 2S1-5 and 8, and the base of the change-point model set (Figures 6
+and 7); fits are made by the scripts in scripts/ (see the README).
 
 Generative model (per trial)
 ----------------------------

@@ -1,5 +1,8 @@
 """Reward-rate incentives for adjusting the bound around a change point (MXSC), per subject.
 
+Superseded: the earlier matched-block analysis of the change-point tasks, whose figures are now in
+notebooks/archive/ (Figures 6 and 7 use run_stopping_fits_cp_models.py). Kept for reference.
+
 For each subject and change-point block (B3 LowHigh, B4 HighLow), simulates the
 subject's own fitted stopping model (stage 1 of the matched-block analysis:
 cp_pivot_pair, the block's pivot bound, CV, rates and its pair's knee time

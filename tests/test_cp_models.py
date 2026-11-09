@@ -1,3 +1,13 @@
+"""Tests for pigeon.cp_models: loading and summarizing the change-point model set (Figures 6 and 7).
+
+Each test builds small hand-made fit tables (two subjects, blocks B1-B4) whose answers are known
+by construction, and checks the summaries the figures use: the best step lag and its likelihood,
+the pooled likelihood gain with its bootstrap interval, likelihood-ratio test and summed AIC
+difference (2 x (gain - added parameters)), the change-block level, ramp and step ratios, the bound
+ratio course around the switch, the ideal-observer summary, profile-likelihood intervals (including
+censored sides), and each subject's step ratio against their own no-change null.
+"""
+
 import numpy as np
 import pandas as pd
 import pytest

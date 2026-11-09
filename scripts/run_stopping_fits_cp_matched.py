@@ -1,5 +1,8 @@
 """Anticipation and step at the change point, each as a difference between matched blocks (MXSC or RC).
 
+Superseded: the earlier matched-block analysis of the change-point tasks, whose figures are now in
+notebooks/archive/ (Figures 6 and 7 use run_stopping_fits_cp_models.py). Kept for reference.
+
 Subjects collapse their bounds within a trial whether or not a change point is
 coming, so an absolute pre-change slope mostly measures that collapse. This
 script measures the same slope, over the same pre-change-point window, in a

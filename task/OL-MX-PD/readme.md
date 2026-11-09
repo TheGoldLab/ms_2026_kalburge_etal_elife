@@ -1,6 +1,6 @@
-# PigeonTask (cohorts 1, 2 and 4: OL, MX, PD)
+# PigeonTask (cohorts 1, 2 and 3: OL, MX, PD)
 
-The PsychoJS task run for cohort 1 (OL, blocked SNR), cohort 2 (MX, mixed SNR) and cohort 4 (PD,
+The PsychoJS task run for cohort 1 (OL, blocked SNR), cohort 2 (MX, mixed SNR) and cohort 3 (PD,
 predefined bound). It was exported from PsychoPy Builder (`PigeonTask.psyexp` compiles to
 `PigeonTask.js`) and deployed on Pavlovia. To run it locally or through Prolific, see
 [../MXSC/README.md](../MXSC/README.md); the setup is the same.
@@ -53,7 +53,7 @@ Columns:
 | 5 | avgSNRhicost | 2 | 0.10 | 4 coins, 0 steps | 70 |
 | 6 | avgSNRto | 2 | 0.10 | 0 coins, 30 steps | 65 |
 
-**Cohort 4 (PD):** `tc_task_type = predefined_commit`, 800 steps per block
+**Cohort 3 (PD):** `tc_task_type = predefined_commit`, 800 steps per block
 
 | Block | `tc_block_name` | SNR set | Mean | Error penalty | Bonus bound range |
 |---|---|---|---|---|---|
