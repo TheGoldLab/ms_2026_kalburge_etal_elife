@@ -23,7 +23,9 @@ the best lag; picking the best of five lags makes the step model look slightly b
 fixed lag would, so the ramp and collapse comparisons, which are made at that same lag, are
 fair to each other but the none-vs-step gain is optimistic), get_pooled_ll_gain sums an LL gain
 over subjects with a subject bootstrap, and get_cp_block_params gives the parameters of
-interest per change block. summarize_cp_ideal_observer puts the ideal observer's best bound of
+interest per change block. get_step_null_comparison tests the step ratio against each
+subject's own no-change null (scripts/run_cp_step_null.py), which removes any bias in the
+step-ratio estimate. summarize_cp_ideal_observer puts the ideal observer's best bound of
 the same form (scripts/run_cp_ideal_observer.py) into the same units. get_profile_ci turns the
 profile-likelihood sweeps of scripts/run_cp_profiles.py into per-subject intervals.
 """
@@ -241,6 +243,70 @@ def get_cp_block_params(fits: pd.DataFrame, ramp_steps: int = RAMP_STEPS) -> pd.
             )
         )
     return pd.concat(rows).reset_index()
+
+
+def get_step_null_comparison(params: pd.DataFrame, null_fits: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """
+    Compare each subject's step ratio with the same subject's null replicates.
+
+    The null comes from scripts/run_cp_step_null.py: data simulated from each subject's ``none``
+    fit (no bound change), refit with the step model at the subject's real best lag, ``rep``
+    times. Comparing against a subject's own null, rather than against 1, removes any estimator
+    bias. The null lag is fixed at the real lag, so the null leaves out the selection of the
+    best of five lags and is slightly narrower than it would be otherwise.
+
+    Parameters
+    ----------
+    params : pd.DataFrame
+        get_cp_block_params of the real best-lag step fits (``subject_index``, ``group``,
+        ``condition``, ``step_ratio``).
+    null_fits : pd.DataFrame
+        The null pickle: step-model fit rows with a ``rep`` column.
+
+    Returns
+    -------
+    per_subject : pd.DataFrame, one row per subject x change block
+        ``step_ratio`` (real), ``null_median`` (median over reps), ``log_diff`` = log real -
+        median log null, ``n_reps``, ``below_all`` / ``above_all`` (real below / above every
+        null rep; chance 1 / (n_reps + 1) each when the subject has no step).
+    summary : pd.DataFrame, one row per change block
+        ``n``, ``real_median``, ``null_median`` (median over subjects of their null medians),
+        ``real_over_null`` = exp(median log_diff), ``p`` (Wilcoxon signed-rank on log_diff),
+        ``n_below_all``, ``n_above_all``, ``chance`` (expected count on each side).
+    """
+    null = pd.concat([get_cp_block_params(f).assign(rep=rep) for rep, f in null_fits.groupby("rep")], ignore_index=True)
+    log_null = np.log(null["step_ratio"]).groupby([null["subject_index"], null["group"]])
+    real = params.set_index(["subject_index", "group"])
+    per_subject = pd.DataFrame(
+        {
+            "condition": real["condition"],
+            "step_ratio": real["step_ratio"],
+            "null_median": np.exp(log_null.median()).reindex(real.index),
+            "n_reps": log_null.size().reindex(real.index),
+            "below_all": np.log(real["step_ratio"]) < log_null.min().reindex(real.index),
+            "above_all": np.log(real["step_ratio"]) > log_null.max().reindex(real.index),
+        }
+    ).dropna(subset=["null_median"])
+    per_subject["log_diff"] = np.log(per_subject["step_ratio"] / per_subject["null_median"])
+    per_subject = per_subject.reset_index()
+
+    rows = []
+    for g, s in per_subject.groupby("group"):
+        rows.append(
+            {
+                "group": g,
+                "condition": s["condition"].iloc[0],
+                "n": len(s),
+                "real_median": s["step_ratio"].median(),
+                "null_median": s["null_median"].median(),
+                "real_over_null": np.exp(s["log_diff"].median()),
+                "p": scipy.stats.wilcoxon(s["log_diff"]).pvalue,
+                "n_below_all": int(s["below_all"].sum()),
+                "n_above_all": int(s["above_all"].sum()),
+                "chance": float((1 / (s["n_reps"] + 1)).sum()),
+            }
+        )
+    return per_subject, pd.DataFrame(rows)
 
 
 def summarize_cp_ideal_observer(

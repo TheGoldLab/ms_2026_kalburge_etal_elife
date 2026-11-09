@@ -10,6 +10,7 @@ from pigeon.cp_models import (
     get_cp_model_file,
     get_pooled_ll_gain,
     get_profile_ci,
+    get_step_null_comparison,
     load_cp_model_fits,
     summarize_cp_ideal_observer,
 )
@@ -161,3 +162,26 @@ def test_profile_ci_quadratic_and_censored_sides():
     assert not ci.loc["level", ["lo_censored", "hi_censored"]].any()
     assert ci.loc["step", "hi_censored"] and ci.loc["step", "hi"] == 1.0
     assert not ci.loc["step", "lo_censored"]
+
+
+def test_step_null_comparison_against_own_null():
+    # Real step ratios 0.5 (subject 1) and 2.0 (subject 2) in B3 and B4; null reps 0.9, 1.0, 1.1 for both.
+    real = get_cp_block_params(_fit([1.0, 1.0], 24, bound_scale_post=0.15))
+    real.loc[real.subject_index == 2, "step_ratio"] = 2.0
+    real.loc[real.subject_index == 1, "step_ratio"] = 0.5
+    null = pd.concat(
+        [
+            _fit([1.0, 1.0], 24).assign(rep=rep, bound_scale_post=lambda f, r=r: f.bound_scale * r)
+            for rep, r in enumerate((0.9, 1.0, 1.1))
+        ],
+        ignore_index=True,
+    )
+    per_subject, summary = get_step_null_comparison(real, null)
+    s1 = per_subject.set_index(["subject_index", "group"]).loc[(1, "B3")]
+    assert s1["null_median"] == pytest.approx(1.0)
+    assert s1["log_diff"] == pytest.approx(np.log(0.5))
+    assert s1["n_reps"] == 3 and s1["below_all"] and not s1["above_all"]
+    b3 = summary.set_index("group").loc["B3"]
+    assert b3["n"] == 2 and b3["n_below_all"] == 1 and b3["n_above_all"] == 1
+    assert b3["real_over_null"] == pytest.approx(1.0)  # median of log(0.5) and log(2)
+    assert b3["chance"] == pytest.approx(2 / 4)
