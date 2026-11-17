@@ -56,6 +56,7 @@ are cached in `data/processed/` (not tracked by git). Run scripts from the proje
 | 5 | `run_cp_model_incentives.py --task RC` and `--task MXSC` (after 4) | `<rc\|cp>_model_incentives.pkl` | Figs 6, 7 |
 | 5 | `run_cp_step_null.py --task RC` and `--task MXSC` (after 4) | `<rc\|cp>_step_null.pkl` | Figs 6, 7 (last statistics cell) |
 | 5 | `run_cp_model_recovery.py`, `run_cp_profiles.py` (after 4) | `<rc\|cp>_model_recovery.pkl`, `<rc\|cp>_profiles.pkl` | Methods (model checks) |
+| 5 | `run_cp_reweighting_test.py --task MXSC` and `--task RC` (after 4; ~2 min each) | `<cp\|rc>_reweighting_test.pkl` | Fig 7 Results, Methods (bound change vs. evidence reweighting) |
 | 6 | `run_reward_incentives.py` (after 1 and 4: reads the mean NDTs) | `reward_incentives.pkl` | Fig 8 |
 
 The RC task design (`Design_rcTask`) uses two more scripts: `run_stopping_fits_cp.py --task MXSC`
@@ -138,6 +139,7 @@ folder of that name.
 | `simulation.py` | Fixed-bound simulations of whole blocks (reward-rate benchmarks) and of single trials |
 | `ideal_observer.py` | Reward-rate-optimal bounds by dynamic programming: zero-SNR mixtures (Fig 5S3), the change-point ideal observers (Figs 6, 7), RC task design |
 | `cp_models.py` | Load and summarize the change-point model set (Figs 6, 7, 6S1, 7S1): model comparison, step timing, block parameters, incentives, step-ratio null |
+| `cp_reweighting.py` | Fig 7 check that the post-change bound step is not evidence reweighting: weight of the pre-change position in stopping and choice, subject bootstrap, comparison with simulations |
 | `incentives.py` | Reward-rate moments of bound policies (ideal participant) and their discriminability from the best policy within a block |
 | `schematic.py` | Schematic panels of the stopping model and the change-point models (Figs 3, 6S1) |
 | `plotting.py` | Shared figure style: fonts and sizes, color roles, panel letters, p and ρ formatting |

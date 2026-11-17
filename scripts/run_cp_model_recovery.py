@@ -55,8 +55,12 @@ def log(msg):
     print(f"{time.strftime('%Y-%m-%d %H:%M:%S')}  {msg}", flush=True)
 
 
-def simulate_subject(task, gen_model, rows, trials, lag, rng):
-    """One subject's simulated trials (all four blocks) from one generating model's fit rows."""
+def simulate_subject(task, gen_model, rows, trials, lag, rng, post_gain=None):
+    """One subject's simulated trials (all four blocks) from one generating model's fit rows.
+
+    ``post_gain`` ({block: gain} or None) reweights perceived movement after the change point in
+    the change blocks (simulate_stopping_trials' ``post_gain``; used by run_cp_reweighting_test.py).
+    """
     f_by_group = rows.set_index("group")
     out = []
     for (cond, block), cell in trials.groupby(["condition", "block_index"]):
@@ -68,6 +72,8 @@ def simulate_subject(task, gen_model, rows, trials, lag, rng):
         extra = {}
         if (cp > 0).any():
             extra["generative_mean_post"] = POST_MEAN[task][int(block)]
+            if post_gain is not None:
+                extra["post_gain"] = post_gain[int(block)]
             if gen_model != "none":
                 extra["bound_scale_post"] = f["bound_scale_post"]
                 extra["bound_change_point"] = np.where(cp > 0, cp + lag, 0)

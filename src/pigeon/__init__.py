@@ -19,6 +19,12 @@ cp_models
     supplements): model comparison, step timing, block parameters, incentives,
     and the step-ratio null. Imported directly.
 
+cp_reweighting
+    Whether the Figure 7 bound step could instead be evidence reweighting
+    (post-change movement weighted by the change in step mean): weight of the
+    pre-change position in stopping and choice, compared with simulations
+    (scripts/run_cp_reweighting_test.py). Imported directly.
+
 adaptation
     Within-block adaptation curves and group tau (Figure 4) and the
     trial-to-trial structure of the bound (Figure 3 Supplement 5).
@@ -39,7 +45,7 @@ incentives
 
 schematic
     Schematic panels of the stopping model and the change-point models
-    (Figure 3 Supplement 1, Figure 6 Supplement 1). Imported directly.
+    (Figure 3, Figure 6 Supplement 1). Imported directly.
 
 plotting
     Shared figure style (fonts, sizes, colors, panel letters, p and rho

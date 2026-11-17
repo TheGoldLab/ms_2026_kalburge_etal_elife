@@ -1484,6 +1484,7 @@ def simulate_stopping_trials(
     pre_slope_anchor="change_point",
     extra_late_slope=0.0,
     bound_change_point=None,
+    post_gain=1.0,
 ):
     """
     Simulate trials from the stopping model (the generative model fit by fit_stopping_model).
@@ -1536,6 +1537,15 @@ def simulate_stopping_trials(
         change (a fitted bound lag: change_point + D, as in the change-point
         model set's shifted ``change_point`` column); None = ``change_point``.
         Trials with ``change_point`` 0 have no change of either kind.
+    post_gain : float
+        Weight of perceived movement from ``change_point`` on, relative to
+        before it (1 = none). The bound and the choice then use the decision
+        variable x_pre + post_gain * (x_j - x_pre), x_pre = the perceived
+        position at ``change_point - 1``: an observer that tracks the
+        log-likelihood ratio when the step mean changes by a factor
+        ``post_gain`` (used by pigeon.cp_reweighting as the alternative to a
+        bound change). ``true_crossed`` still compares the on-screen position
+        with the bound.
 
     Returns
     -------
@@ -1567,6 +1577,9 @@ def simulate_stopping_trials(
     walk = np.concatenate([np.zeros((n, 1)), np.cumsum(rng.normal(means, generative_std), axis=1)], axis=1)
     shown = np.clip(walk, -wall, wall)
     perceived = shown + (rng.normal(0, sensory_std, shown.shape) if sensory_std > 0 else 0.0)
+    if post_gain != 1.0:
+        x_pre = np.broadcast_to(perceived, shown.shape)[np.arange(n), np.maximum(cp - 1, 0)][:, None]
+        perceived = np.where(lpost, x_pre + post_gain * (perceived - x_pre), perceived)
 
     if knee_shape is not None:
         h = np.exp(_knee_log_h(*knee_shape, np.arange(max_steps + 1)))
