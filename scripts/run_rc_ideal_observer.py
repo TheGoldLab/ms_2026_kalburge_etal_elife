@@ -14,8 +14,8 @@ that sees Petey's exact position:
 
 The task's rules: a key press at RT >= switch + 1 earns the post-switch reward, i.e. a decision at
 step k pays it when k + NDT >= switch, so the reward of a decision at k is the mixture over the
-subject's fitted NDT (1 or 2 steps, P(NDT = 1) from the change-point model set's step model at the
-subject's best lag; pigeon.ideal_observer.get_rc_reward_schedule). Steps charged per trial besides
+subject's fitted NDT distribution (from the change-point model set's step model at the subject's
+best lag; pigeon.ideal_observer.get_rc_reward_schedule). Steps charged per trial besides
 the decision steps: 1 (trial start) plus the mean NDT; 15 more per error; a 50-step timeout with no
 coins.
 
@@ -39,7 +39,7 @@ import pandas as pd
 
 from pigeon.cp_models import get_best_step_fits, load_cp_model_fits
 from pigeon.ideal_observer import get_best_flat_rc_bound, get_best_rc_switch_bounds, get_rc_reward_schedule
-from pigeon.stopping import get_stopping_model_trials
+from pigeon.stopping import get_ndt_probs, get_stopping_model_trials
 
 OUT_DIR = Path("data/processed")
 # condition: (group, block, pre-switch (gain, loss), post-switch (gain, loss))
@@ -51,12 +51,10 @@ def log(msg):
 
 
 def _one(args):
-    subj, cond, cp, p_ndt1 = args
+    subj, cond, cp, ndt_probs = args
     _, _, pre, post = DESIGNS[cond]
-    start_cost = 1 + p_ndt1 + 2 * (1 - p_ndt1)
-    r = get_best_rc_switch_bounds(
-        get_rc_reward_schedule(pre, post, cp, {1: p_ndt1, 2: 1 - p_ndt1}), cp, start_cost=start_cost
-    )
+    start_cost = 1 + sum(v * p for v, p in ndt_probs.items())  # trial start + mean NDT
+    r = get_best_rc_switch_bounds(get_rc_reward_schedule(pre, post, cp, ndt_probs), cp, start_cost=start_cost)
     fixed_bound, rho_fixed = get_best_flat_rc_bound(get_rc_reward_schedule(pre), start_cost=start_cost)
     shared = {
         "subject_index": subj,
@@ -76,15 +74,15 @@ def _one(args):
 def main():
     n_workers = int(sys.argv[1]) if len(sys.argv) > 1 else 4
     fits = get_best_step_fits(load_cp_model_fits("RC", processed_dir=OUT_DIR))
-    p1 = fits.groupby("subject_index").ndt_p1.first()
+    ndt = get_ndt_probs(fits)
     d = get_stopping_model_trials("RC", [3, 4], verbose=False)
     cps = d.groupby(["subject_index", "block_index"]).change_point.agg(["first", "nunique"])
     if (cps["nunique"] != 1).any():
         raise ValueError("a subject's change point varies within a block")
     jobs = [
-        (int(s), cond, int(cps.loc[(s, blk), "first"]), float(p1[s]))
+        (int(s), cond, int(cps.loc[(s, blk), "first"]), {int(v): float(p) for v, p in ndt.loc[s].items()})
         for cond, (_, blk, _, _) in DESIGNS.items()
-        for s in p1.index
+        for s in ndt.index
         if (s, blk) in cps.index
     ]
     log(f"{len(jobs)} subject x block jobs, {n_workers} workers")

@@ -10,7 +10,7 @@ set by the simulated sample size. The fit tests run real optimizations and take 
     uv run pytest -m slow      # only the slow fit tests (about an hour)
     uv run pytest -m ""        # everything
 
-Shared constants: ``TRUE`` (generating parameters), ``NDT_PROBS`` (P(NDT = 1), P(NDT = 2)) and
+Shared constants: ``TRUE`` (generating parameters), ``NDT_PROBS`` (P(NDT = 1, 2, 3), the default support) and
 ``COLLAPSE`` (log h at the knots for the 'knots' time-course form).
 """
 
@@ -25,10 +25,14 @@ from pigeon.stopping import (
     _Layout,
     _pre_cp_offsets,
     bound_time_course,
+    cross_validate_stopping_models,
     fit_stopping_model,
+    fit_stopping_models,
     get_choice_probabilities,
     get_commit_sources,
     get_commit_type_probabilities,
+    get_cv_folds,
+    get_cv_nll,
     get_guess_share,
     get_pivot_at_limit,
     get_pivot_edge_fit,
@@ -45,7 +49,8 @@ TRUE = {
     "anticipation_rate": 0.03,
     "sensory_std": 0.02,
 }
-NDT_PROBS = (0.7, 0.3)
+NDT_PROBS = (0.65, 0.3, 0.05)
+NDT_PROBS_12 = (0.7, 0.3)  # for the NDT {1, 2} alternative
 COLLAPSE = np.array([0.3, 0.0, -0.4])  # log h at KNOTS (1, 6, 16); 0 at the anchor (step 6)
 
 
@@ -419,6 +424,7 @@ def test_commit_type_probabilities_are_calibrated():
                 "guess_rate": 0.06,
                 "ndt_p1": NDT_PROBS[0],
                 "ndt_p2": NDT_PROBS[1],
+                "ndt_p3": NDT_PROBS[2],
                 **{f"log_h_k{k}": v for k, v in zip(KNOTS, COLLAPSE)},
             }
         ]
@@ -475,6 +481,7 @@ def test_guess_share_separates_guessers_from_bound_crossers():
                 "guess_rate": guess,
                 "ndt_p1": NDT_PROBS[0],
                 "ndt_p2": NDT_PROBS[1],
+                "ndt_p3": NDT_PROBS[2],
                 **{f"log_h_k{k}": 0.0 for k in KNOTS},
             }
         )
@@ -496,6 +503,7 @@ def test_choice_probabilities_are_calibrated():
                 **TRUE,
                 "ndt_p1": NDT_PROBS[0],
                 "ndt_p2": NDT_PROBS[1],
+                "ndt_p3": NDT_PROBS[2],
                 **{f"log_h_k{k}": v for k, v in zip(KNOTS, COLLAPSE)},
             }
         ]
@@ -603,7 +611,18 @@ def test_simulated_data_table_keeps_trial_order():
             "trial_number": [12, 10, 11, 15],
         }
     )
-    fit = pd.DataFrame([{"subject_index": 1, "group": "B1", **TRUE, "ndt_p1": NDT_PROBS[0], "ndt_p2": NDT_PROBS[1]}])
+    fit = pd.DataFrame(
+        [
+            {
+                "subject_index": 1,
+                "group": "B1",
+                **TRUE,
+                "ndt_p1": NDT_PROBS[0],
+                "ndt_p2": NDT_PROBS[1],
+                "ndt_p3": NDT_PROBS[2],
+            }
+        ]
+    )
     s = simulate_stopping_data_table(d, fit, group_col="condition", num_reps=2, rng=np.random.default_rng(0))
     assert s.trial_number.tolist() == [12, 10, 11, 15] * 2 and s.rep.tolist() == [0] * 4 + [1] * 4
 
@@ -783,6 +802,7 @@ def test_trial_helpers_keep_ramp_and_extra_late_slope():
                 "guess_rate_post": TRUE["guess_rate"],
                 "ndt_p1": NDT_PROBS[0],
                 "ndt_p2": NDT_PROBS[1],
+                "ndt_p3": NDT_PROBS[2],
             }
         ]
     )
@@ -801,7 +821,7 @@ def test_trial_helpers_keep_ramp_and_extra_late_slope():
 
 def test_warm_start_into_a_wider_ndt_support_or_more_shapes():
     """
-    A warm start from a main-form fit (NDT {1, 2}, one shared shape) begins a fit with NDT {1, 2, 3}, or with one
+    A warm start from a narrower fit (NDT {1, 2}, one shared shape) begins a fit with NDT {1, 2, 3}, or with one
     shape per value of another column, at that fit's likelihood, so a model that contains it cannot end worse.
     """
     d = pd.concat(
@@ -813,18 +833,18 @@ def test_warm_start_into_a_wider_ndt_support_or_more_shapes():
     )
     knee = {"log_h_start": 0.3, "knee": 4.0, "late_slope": -0.02}
     rows = pd.DataFrame(
-        [{"group": g, **TRUE, **knee, "ndt_p1": NDT_PROBS[0], "ndt_p2": NDT_PROBS[1]} for g in ("B1", "B2")]
+        [{"group": g, **TRUE, **knee, "ndt_p1": NDT_PROBS_12[0], "ndt_p2": NDT_PROBS_12[1]} for g in ("B1", "B2")]
     )
-    ref = stopping_model_nll(d, {**TRUE, **knee, "ndt_probs": NDT_PROBS}, group_col="condition")
+    ref = stopping_model_nll(d, {**TRUE, **knee, "ndt_probs": NDT_PROBS_12}, group_col="condition", ndt_values=(1, 2))
     for kw in ({"ndt_values": (1, 2, 3)}, {"time_course_col": "snr_level"}):
         warm = fit_stopping_model(d, group_col="condition", start_fit=rows, knee_starts=(), max_evals=1, **kw)
         assert warm["nll"] < ref + 0.01
 
 
-def test_wider_ndt_support_scores_wall_trials_like_the_main_model():
+def test_narrower_ndt_support_scores_wall_trials_like_the_main_model():
     """
-    The wall-censoring window does not follow ndt_values, so NDT {1, 2, 3} with no weight on 3 gives the main
-    model's likelihood, including for wall trials answered 3 and 4 steps after the wall.
+    The wall-censoring window does not follow ndt_values, so the main model (NDT {1, 2, 3}) with no weight on 3 gives
+    the NDT {1, 2} alternative's likelihood, including for wall trials answered late after the wall.
     """
     d = simulate_stopping_trials(
         400, 0.15, 0.3, 0.4, 0.35, guess_rate=0.02, ndt_probs=NDT_PROBS, rng=np.random.default_rng(43)
@@ -837,6 +857,55 @@ def test_wider_ndt_support_scores_wall_trials_like_the_main_model():
         steps[i] = np.append(steps[i], np.repeat(steps[i][-1], 1 + i % 2))
     d["steps"] = pd.Series(steps, index=d.index, dtype=object)
     params = {**TRUE, "bound_scale": 0.4, "bound_cv": 0.35}
-    main = stopping_model_nll(d, {**params, "ndt_probs": NDT_PROBS}, group_col=None)
-    wide = stopping_model_nll(d, {**params, "ndt_probs": (*NDT_PROBS, 0.0)}, group_col=None, ndt_values=(1, 2, 3))
-    assert wide == pytest.approx(main, abs=1e-9)
+    narrow = stopping_model_nll(d, {**params, "ndt_probs": NDT_PROBS_12}, group_col=None, ndt_values=(1, 2))
+    main = stopping_model_nll(d, {**params, "ndt_probs": (*NDT_PROBS_12, 0.0)}, group_col=None)
+    assert main == pytest.approx(narrow, abs=1e-9)
+
+
+def test_cv_folds_deal_each_group_in_trial_order():
+    """Folds cycle 0..K-1 through each subject x group in trial order, so every group is in every fold."""
+    d = pd.DataFrame(
+        {
+            "subject_index": np.repeat([1, 2], 12),
+            "condition": np.tile(np.repeat(["B1", "B2"], 6), 2),
+            "trial_number": np.tile(np.r_[6:0:-1, 1:7], 2),  # B1 rows in reverse trial order
+        }
+    )
+    folds = get_cv_folds(d, n_folds=3)
+    b1 = d[(d.subject_index == 1) & (d.condition == "B1")].assign(fold=folds).sort_values("trial_number")
+    assert b1["fold"].tolist() == [0, 1, 2, 0, 1, 2]
+    assert (d.assign(fold=folds).groupby(["subject_index", "condition"])["fold"].nunique() == 3).all()
+
+
+def test_holdout_fits_training_rows_and_scores_the_rest():
+    """With holdout, the fit uses only the training rows, and heldout_nll is the held-out rows' NLL at the fit."""
+    d = _sim(600, 0.02, 51, knee_shape=(0.5, 4.0, -0.02))
+    fixed = {"log_h_start": 0.5, "knee": 4.0, "late_slope": -0.02, "sensory_std": TRUE["sensory_std"]}
+    holdout = np.arange(len(d)) % 5 == 0
+    r = fit_stopping_model(d, group_col=None, fixed={**fixed, "ndt_probs": NDT_PROBS}, holdout=holdout)
+    assert r["n_trials"] == (~holdout).sum() and r["n_heldout"] == holdout.sum()
+    p = r["params"].iloc[0]
+    params = {**{k: p[k] for k in TRUE}, **fixed, "ndt_probs": NDT_PROBS}
+    assert r["heldout_nll"] == pytest.approx(stopping_model_nll(d[holdout], params, group_col=None), rel=1e-9)
+    assert r["nll"] == pytest.approx(stopping_model_nll(d[~holdout], params, group_col=None), rel=1e-9)
+
+
+@pytest.mark.slow
+def test_cross_validation_prefers_the_generating_bound_time_course():
+    """
+    Held-out likelihood favors the generating collapsing bound over a flat one, and get_cv_nll sums the folds.
+    """
+    d = pd.concat(
+        [_sim(500, 0.02, 60 + s, knee_shape=(0.8, 3.0, -0.04)).assign(subject_index=s, condition="B1") for s in (1, 2)],
+        ignore_index=True,
+    )
+    d["trial_number"] = d.groupby("subject_index").cumcount() + 1
+    kw = {"group_col": "condition"}
+    cvs = {}
+    for name, extra in {"knee": {}, "flat": {"time_course": "flat"}}.items():
+        fits = fit_stopping_models(d, max_workers=1, **kw, **extra)
+        cvs[name] = cross_validate_stopping_models(d, fits, n_folds=3, max_workers=1, **kw, **extra)
+        assert len(cvs[name]) == 6 and cvs[name]["heldout_nll"].notna().all()
+    nll = {name: get_cv_nll(cv) for name, cv in cvs.items()}
+    assert (nll["flat"] > nll["knee"]).all()
+    assert nll["knee"].loc[1] == pytest.approx(cvs["knee"].query("subject_index == 1")["heldout_nll"].sum())

@@ -19,7 +19,7 @@ from pigeon.cp_reweighting import (
 )
 from pigeon.stopping import simulate_stopping_trials
 
-SIM = {"generative_std": 0.05, "bound_scale": 0.25, "bound_cv": 0.2, "ndt_probs": (1.0, 0.0), "max_steps": 60}
+SIM = {"generative_std": 0.05, "bound_scale": 0.25, "bound_cv": 0.2, "ndt_probs": (1.0, 0.0, 0.0), "max_steps": 60}
 
 
 def test_post_gain_one_changes_nothing():

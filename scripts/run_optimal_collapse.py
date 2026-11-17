@@ -6,7 +6,7 @@ For each penalty condition of the mixed-SNR task (BLOCK_DEFAULTS 1-3: no penalty
 and 0.15, SD 0.15), solves the reward-rate-optimal bound over the trial by dynamic
 programming (pigeon.ideal_observer.get_optimal_bounds_mixture) and finds the best flat
 bound (get_best_flat_bound). Steps charged per trial besides the decision: 1 (trial start)
-plus cohort 2's mean non-decision time (1 or 2 steps, mean fitted P(NDT = 1) from
+plus cohort 2's mean non-decision time (cohort-mean fitted NDT probabilities from
 stopping_fits_main.pkl).
 
 Writes data/processed/optimal_collapse.pkl: one row per condition x zero-SNR share with the
@@ -24,6 +24,7 @@ import pandas as pd
 
 from pigeon.ideal_observer import get_best_flat_bound, get_optimal_bounds_mixture
 from pigeon.path_defaults import DATA_DIR
+from pigeon.stopping import get_mean_ndt_probs
 
 STEP_MEANS = [0.0, 0.05, 0.15]
 ZERO_SHARES = [0.0, 0.05, 0.1, 0.15, 0.2, 0.25, 1 / 3]
@@ -32,8 +33,8 @@ CONDITIONS = {1: {"loss": 0, "error_cost": 0}, 2: {"loss": 4, "error_cost": 0}, 
 
 def _start_cost():
     mx = pd.read_pickle(DATA_DIR / "stopping_fits_main.pkl").query("task == 'MX'")
-    p1 = float(mx.groupby("subject_index").ndt_p1.first().mean())
-    return 1 + (1 * p1 + 2 * (1 - p1)), p1
+    ndt = get_mean_ndt_probs(mx)
+    return 1 + sum(v * p for v, p in ndt.items()), ndt
 
 
 def _run(args):
@@ -47,8 +48,8 @@ def _run(args):
 
 if __name__ == "__main__":
     n_workers = int(sys.argv[1]) if len(sys.argv) > 1 else 4
-    start_cost, p1 = _start_cost()
-    print(f"P(NDT = 1) = {p1:.3f}; steps charged per trial besides the decision = {start_cost:.3f}")
+    start_cost, ndt = _start_cost()
+    print(f"P(NDT) = {ndt}; steps charged per trial besides the decision = {start_cost:.3f}")
     t0 = time.time()
     jobs = [(b, s, start_cost) for b in CONDITIONS for s in ZERO_SHARES]
     with ProcessPoolExecutor(max_workers=n_workers) as pool:

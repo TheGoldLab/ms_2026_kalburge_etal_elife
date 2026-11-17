@@ -16,8 +16,10 @@ from pigeon.cp_models import (
     get_best_step_fits,
     get_bound_ratio_course,
     get_cp_block_params,
+    get_cp_cv_comparison,
     get_cp_model_comparison,
     get_cp_model_file,
+    get_cv_step_nll,
     get_pooled_ll_gain,
     get_profile_ci,
     get_step_null_comparison,
@@ -195,3 +197,24 @@ def test_step_null_comparison_against_own_null():
     assert b3["n"] == 2 and b3["n_below_all"] == 1 and b3["n_above_all"] == 1
     assert b3["real_over_null"] == pytest.approx(1.0)  # median of log(0.5) and log(2)
     assert b3["chance"] == pytest.approx(2 / 4)
+
+
+def test_cv_step_nll_chooses_the_lag_on_training_trials():
+    """Each fold's step score is the held-out NLL of the lag with the lowest training NLL (ties: smaller |lag|)."""
+    rows = []
+    for lag, train, held in ((-1, 10.0, 1.0), (0, 10.0, 2.0), (1, 9.0, 5.0)):
+        rows.append(
+            {"subject_index": 1, "fold": 0, "lag": lag, "train_nll": train, "heldout_nll": held, "success": True}
+        )
+    for lag, train, held in ((-1, 7.0, 3.0), (0, 8.0, 1.0), (1, 9.0, 1.0)):
+        rows.append(
+            {"subject_index": 1, "fold": 1, "lag": lag, "train_nll": train, "heldout_nll": held, "success": True}
+        )
+    cv = pd.DataFrame(rows)
+    model_cv = {f"step_lag{lag}": g for lag, g in cv.groupby("lag")}
+    best = get_cv_step_nll(model_cv).set_index("fold")
+    assert best.loc[0, "lag"] == 1 and best.loc[0, "heldout_nll"] == 5.0  # lowest training NLL, not held-out
+    assert best.loc[1, "lag"] == -1
+    none = cv[cv.lag == 0].assign(heldout_nll=[4.0, 4.0])
+    comp = get_cp_cv_comparison({**model_cv, "none": none})
+    assert comp.loc[1, "cv_nll_step"] == 8.0 and comp.loc[1, "cv_nll_none"] == 8.0

@@ -63,6 +63,7 @@ from pigeon.stopping import (
     KNEE_PARAMS,
     PIVOT_EDGE_MAX,
     fit_stopping_models,
+    get_fit_ndt,
     get_pivot_at_limit,
     simulate_stopping_trials,
 )
@@ -128,7 +129,7 @@ def simulate_block(p, rng, switch_step, adjustment, alpha, start_cost, error_cos
         p["lapse_rate"],
         p["anticipation_rate"],
         p["sensory_std"],
-        ndt_probs=(p["ndt_p1"], p["ndt_p2"]),
+        **get_fit_ndt(p),
         knee_shape=tuple(p[k] for k in KNEE_PARAMS),
         change_point=switch_step,
         bound_scale_post=p["bound_scale"] * np.exp(alpha * c),
@@ -168,7 +169,7 @@ def fit_cohort(trials, truth):
     for si, p in truth.items():
         fixed = {name: np.full(len(BLOCKS), p[name]) for name in NUISANCE}
         fixed["sensory_std"] = float(p["sensory_std"])
-        fixed["ndt_probs"] = np.array([p["ndt_p1"], p["ndt_p2"]])
+        fixed["ndt_probs"] = np.array(get_fit_ndt(p)["ndt_probs"])
         fixed.update({name: np.array([p[name]]) for name in KNEE_PARAMS})
         subject_kwargs[si] = {"fixed": fixed}
     return fit_stopping_models(

@@ -47,7 +47,7 @@ import pandas as pd
 from pigeon.cp_models import CHANGE_BLOCKS, get_best_step_fits, load_cp_model_fits
 from pigeon.incentives import get_reward_moments, get_reward_rate_dprime
 from pigeon.simulation import BLOCK_DEFAULTS
-from pigeon.stopping import get_stopping_model_trials
+from pigeon.stopping import get_mean_ndt_probs, get_stopping_model_trials
 
 OUT = Path("data/processed/reward_incentives.pkl")
 SEED = 20261018
@@ -127,18 +127,18 @@ def _change_point(args):
     return (task, block, cp), m.reshape(len(LEVELS), len(STEPS), len(LAGS), 5).astype(np.float32)
 
 
-def _ndt_probs(p1):
-    p1 = float(p1)
-    return (p1, 1 - p1)
+def _ndt_probs(fits):
+    """Cohort-mean NDT probabilities for NDT = 1, 2, ... (simulate_reward_incentives draws NDT from 1 up)."""
+    ndt = get_mean_ndt_probs(fits)
+    if sorted(ndt) != list(range(1, len(ndt) + 1)):
+        raise ValueError(f"NDT support must be 1..n; got {sorted(ndt)}")
+    return tuple(ndt[v] for v in sorted(ndt))
 
 
 def run_penalty(ex):
     main_fits = pd.read_pickle("data/processed/stopping_fits_main.pkl")
-    ndt = {
-        task: _ndt_probs(main_fits[main_fits.task == task].groupby("subject_index").ndt_p1.first().mean())
-        for task in ("OL", "MX")
-    }
-    log(f"penalty P(NDT = 1, 2): {ndt}")
+    ndt = {task: _ndt_probs(main_fits[main_fits.task == task]) for task in ("OL", "MX")}
+    log(f"penalty P(NDT = 1, 2, ...): {ndt}")
     jobs = [(task, snr, ndt[task], SEED + k) for k, (task, snr) in enumerate((t, s) for t in ndt for s in SNR_MEANS)]
     t0 = time.time()
     penalty = dict(ex.map(_penalty, jobs))
@@ -155,12 +155,12 @@ def run_change_point(ex):
     ndt, switch_steps = {}, []
     for task in CP_DESIGNS:
         fits = get_best_step_fits(load_cp_model_fits(task))
-        ndt[task] = _ndt_probs(fits.groupby("subject_index").ndt_p1.first().mean())
+        ndt[task] = _ndt_probs(fits)
         d = get_stopping_model_trials(task, [3, 4], verbose=False)
         s = d.groupby(["subject_index", "block_index"]).change_point.first().rename("switch_step").reset_index()
         switch_steps.append(s.assign(task=task, group="B" + s.block_index.astype(int).astype(str)))
     switch_steps = pd.concat(switch_steps, ignore_index=True)[["task", "group", "subject_index", "switch_step"]]
-    log(f"change-point P(NDT = 1, 2): {ndt}")
+    log(f"change-point P(NDT = 1, 2, ...): {ndt}")
 
     t0 = time.time()
     fixed_jobs = [

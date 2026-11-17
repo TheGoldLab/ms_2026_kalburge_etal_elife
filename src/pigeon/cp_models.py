@@ -27,7 +27,12 @@ interest per change block. get_step_null_comparison tests the step ratio against
 subject's own no-change null (scripts/run_cp_step_null.py), which removes any bias in the
 step-ratio estimate. summarize_cp_ideal_observer puts the ideal observer's best bound of
 the same form (scripts/run_cp_ideal_observer.py) into the same units. get_profile_ci turns the
-profile-likelihood sweeps of scripts/run_cp_profiles.py into per-subject intervals.
+profile-likelihood sweeps of scripts/run_cp_profiles.py into per-subject intervals. Whether
+the MXSC step could instead be evidence reweighting is tested in pigeon.cp_reweighting.
+
+Cross-validation (``--cv`` in the fit script; stopping_cv_<cp|rc>_models_<name>.pkl) gives
+each model's held-out NLL: load_cp_model_cv, get_cv_step_nll (lag chosen per fold on the
+training trials, so the lag choice is validated too) and get_cp_cv_comparison.
 """
 
 from pathlib import Path
@@ -128,6 +133,79 @@ def get_cp_model_comparison(model_fits: dict) -> pd.DataFrame:
     conv = [c for c in table.columns if c.startswith("converged_")]
     table["converged"] = table[conv].astype(bool).all(axis=1)
     return table.drop(columns=conv)
+
+
+def load_cp_model_cv(task: str, names=MODEL_NAMES, processed_dir: Path = DATA_DIR) -> dict:
+    """
+    Load the model-set cross-validation results that exist (scripts/run_stopping_fits_cp_models.py --cv).
+
+    Parameters
+    ----------
+    task : {'MXSC', 'RC'}
+    names : sequence of str
+    processed_dir : Path
+
+    Returns
+    -------
+    dict
+        {name: CV table} (one row per subject x fold, as from
+        pigeon.stopping.cross_validate_stopping_models) for each model whose
+        ``stopping_cv_<cp|rc>_models_<name>.pkl`` exists.
+    """
+    files = {name: Path(processed_dir) / f"stopping_cv_{FILE_PREFIX[task]}_models_{name}.pkl" for name in names}
+    return {name: pd.read_pickle(f) for name, f in files.items() if f.exists()}
+
+
+def get_cv_step_nll(model_cv: dict) -> pd.DataFrame:
+    """
+    Held-out NLL of the step model with the lag chosen on each fold's training trials.
+
+    For each subject and fold, the lag (of the ``step_lag<D>`` fits) with the lowest
+    training NLL is chosen, and that lag's held-out NLL is the fold's score, so choosing
+    the lag is part of what is cross-validated (unlike AIC, which ignores the choice).
+
+    Parameters
+    ----------
+    model_cv : dict
+        {name: CV table} as from load_cp_model_cv (needs the ``step_lag<D>`` entries).
+
+    Returns
+    -------
+    pd.DataFrame, one row per (subject_index, fold): ``heldout_nll``, ``lag`` (chosen),
+    ``success``. Ties in training NLL go to the smaller |lag|, then the earlier lag.
+    """
+    steps = pd.concat([c for name, c in model_cv.items() if name.startswith("step_lag")], ignore_index=True)
+    steps = steps.assign(_order=steps["lag"].abs() * 10 + steps["lag"]).sort_values(
+        ["subject_index", "fold", "train_nll", "_order"]
+    )
+    best = steps.groupby(["subject_index", "fold"], as_index=False).first()
+    return best[["subject_index", "fold", "lag", "heldout_nll", "success"]]
+
+
+def get_cp_cv_comparison(model_cv: dict) -> pd.DataFrame:
+    """
+    Per-subject cross-validated NLL (summed over folds) of each model in the set.
+
+    Parameters
+    ----------
+    model_cv : dict
+        {name: CV table} as from load_cp_model_cv; ``step_lag<D>`` entries are combined into
+        ``step`` by get_cv_step_nll.
+
+    Returns
+    -------
+    pd.DataFrame indexed by subject_index: ``cv_nll_<model>`` for none / step / ramp /
+    collapse (those present); NaN where a fold's fit raised.
+    """
+    from pigeon.stopping import get_cv_nll
+
+    out = {}
+    if any(name.startswith("step_lag") for name in model_cv):
+        out["cv_nll_step"] = get_cv_nll(get_cv_step_nll(model_cv))
+    for name in ("none", "ramp", "collapse"):
+        if name in model_cv:
+            out[f"cv_nll_{name}"] = get_cv_nll(model_cv[name].drop(columns="task", errors="ignore"))
+    return pd.DataFrame(out)
 
 
 def get_best_step_fits(model_fits: dict, comparison: pd.DataFrame | None = None) -> pd.DataFrame:

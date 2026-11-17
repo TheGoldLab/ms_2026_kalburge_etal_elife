@@ -34,7 +34,13 @@ import pandas as pd
 from pigeon.cp_models import FILE_PREFIX, RAMP_STEPS, get_best_step_fits, load_cp_model_fits
 from pigeon.ideal_observer import MAX_STEPS
 from pigeon.path_defaults import RAW_DATA_DIR
-from pigeon.stopping import KNEE_PARAMS, fit_stopping_models, get_stopping_model_trials, simulate_stopping_trials
+from pigeon.stopping import (
+    KNEE_PARAMS,
+    fit_stopping_models,
+    get_fit_ndt,
+    get_stopping_model_trials,
+    simulate_stopping_trials,
+)
 
 OUT_DIR = Path("data/processed")
 BLOCKS = [1, 2, 3, 4]
@@ -92,7 +98,7 @@ def simulate_subject(task, gen_model, rows, trials, lag, rng, post_gain=None):
             f["anticipation_rate"],
             f["sensory_std"],
             knee_shape=tuple(f[c] for c in KNEE_PARAMS),
-            ndt_probs=[f["ndt_p1"], f["ndt_p2"]],
+            **get_fit_ndt(f),
             change_point=cp,
             max_steps=MAX_STEPS + 3,
             rng=rng,

@@ -36,7 +36,7 @@ Lint and format the package, scripts and tests only: `uv run ruff check --fix sr
 Figures 2S1–5 and 8 rest on a trial-level **stopping model** (`src/pigeon/stopping.py`): a bound that falls
 from a high start to a pivot bound and then declines slowly, varies from trial to trial, and is
 compared with the perceived (noisy) position, plus guesses, anticipations and lapses; the
-non-decision time (1 or 2 steps) is marginalized. The change-point figures (6 and 7) fit a set of
+non-decision time (1, 2 or 3 steps since 2026-11-17; previously 1 or 2) is marginalized. The change-point figures (6 and 7) fit a set of
 models built on the same likelihood (`src/pigeon/cp_models.py` loads and summarizes them). Fits take hours, so they run as scripts and
 are cached in `data/processed/` (not tracked by git). Run scripts from the project root, e.g.
 `nohup caffeinate -i uv run python scripts/run_stopping_fits.py > data/processed/stopping_fits.log 2>&1 &`.
@@ -46,18 +46,21 @@ are cached in `data/processed/` (not tracked by git). Run scripts from the proje
 | 1 | `run_stopping_fits.py main` | `stopping_fits_main.pkl` | Figs 2S1, 3, 3S1–3S6, 4, 5, 5S1, 5S3, 8 |
 | 1a | `patch_main_from_nested.py`, then `add_guess_share.py` (after 1 and its nested variants `knee_flat`, `no_noise`) | `stopping_fits_main.pkl` (in place) | as step 1 |
 | 2 | `run_stopping_fits.py <variants>` (alternatives; see the script) | `stopping_fits_<variant>.pkl` | Fig 3S1 |
+| 2 | `run_stopping_fits.py --cv-only main <variants>` (after 1a and 2: 5-fold cross-validation, each fold refit from the full fit) | `stopping_cv_<variant>.pkl` | Fig 3S1 (model comparison) |
 | 2 | `run_stopping_fits.py mx_by_snr`, then `add_guess_share.py` | `stopping_fits_mx_by_snr.pkl` | Figs 5, 5S1, 8 |
 | 2 | `run_stopping_fits.py no_penalty` | `stopping_fits_no_penalty.pkl` | Methods (robustness of the time-course prior) |
 | 3 | `run_stopping_bootstrap.py` (after 1) | `stopping_bootstrap.pkl` | Figs 3S1, 4 |
 | 3 | `run_stopping_late_slope.py` (after 1) | `stopping_late_slope.pkl` | Fig 5S1 |
 | 3 | `run_optimal_collapse.py` (after 1: reads the mean NDT) | `optimal_collapse.pkl` | Fig 5S3 |
-| 4 | `run_stopping_fits_cp_models.py --task RC` and `--task MXSC` | `stopping_fits_<rc\|cp>_models_<model>.pkl` | Figs 6, 6S1, 7, 7S1 |
+| 4 | `run_stopping_fits_cp_models.py --cv --task RC` and `--task MXSC` | `stopping_fits_<rc\|cp>_models_<model>.pkl`, `stopping_cv_<rc\|cp>_models_<model>.pkl` | Figs 6, 6S1, 7, 7S1 |
 | 5 | `run_rc_ideal_observer.py`, `run_cp_ideal_observer.py` (after 4) | `rc_ideal_observer.pkl`, `cp_ideal_observer.pkl` | Figs 6, 7 |
 | 5 | `run_cp_model_incentives.py --task RC` and `--task MXSC` (after 4) | `<rc\|cp>_model_incentives.pkl` | Figs 6, 7 |
 | 5 | `run_cp_step_null.py --task RC` and `--task MXSC` (after 4) | `<rc\|cp>_step_null.pkl` | Figs 6, 7 (last statistics cell) |
 | 5 | `run_cp_model_recovery.py`, `run_cp_profiles.py` (after 4) | `<rc\|cp>_model_recovery.pkl`, `<rc\|cp>_profiles.pkl` | Methods (model checks) |
 | 5 | `run_cp_reweighting_test.py --task MXSC` and `--task RC` (after 4; ~2 min each) | `<cp\|rc>_reweighting_test.pkl` | Fig 7 Results, Methods (bound change vs. evidence reweighting) |
 | 6 | `run_reward_incentives.py` (after 1 and 4: reads the mean NDTs) | `reward_incentives.pkl` | Fig 8 |
+
+`scripts/run_overnight_ndt3.sh` runs steps 1-6 in order (the NDT {1, 2, 3} refit of 2026-11-17).
 
 The RC task design (`Design_rcTask`) uses two more scripts: `run_stopping_fits_cp.py --task MXSC`
 (`stopping_fits_cp_pivot_pair.pkl`), then `run_rc_power.py`.
@@ -85,7 +88,7 @@ In `notebooks/figures/` (`Figure` notebooks), `notebooks/explore/` (`Explore_`) 
 | `Figure02_performanceSummary` | Example trajectories, NDT congruence, accuracy vs. median DT with the ideal observer (cohort 1) |
 | `Figure02S01_RRSummary` | Reward rate as % of the best fixed bound's, all blocks of both cohorts |
 | `Figure03_boundSummary` | Stopping-model schematic; the direct bound measure, data vs. model; bound shape; sources of commitments |
-| `Figure03S01_modelComparison` | Model comparison (ΔAIC vs. alternative stopping models) and parameter recovery (bootstrap) |
+| `Figure03S01_modelComparison` | Model comparison (5-fold cross-validated log-likelihood vs. alternative stopping models) and parameter recovery (bootstrap) |
 | `Figure03S02_modelFitQuality` | RT distributions and accuracy vs. RT, data vs. model |
 | `Figure03S03_suboptimalBehavior` | Trial-by-trial choice prediction vs. guess + lapse fraction; incongruent choices and premature crossings, data vs. model, and their sources in the model |
 | `Figure03S04_stepsBeforeDecision` | Last and penultimate steps before the decision, data vs. model |

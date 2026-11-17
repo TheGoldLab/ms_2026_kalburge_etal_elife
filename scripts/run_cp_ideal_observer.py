@@ -13,7 +13,7 @@ gives, for an observer that sees Petey's exact position:
 
 The task's rules: +1 coin correct, -1 error, a 50-step timeout with no coins. Steps charged per
 trial besides the decision steps: 1 (trial start) plus the subject's fitted mean non-decision
-time (1 or 2 steps, P(NDT = 1) from the change-point model set's step model at the subject's best
+time (NDT probabilities from the change-point model set's step model at the subject's best
 lag, pigeon.cp_models.get_best_step_fits), as in
 run_optimal_collapse.py.
 
@@ -35,7 +35,7 @@ import pandas as pd
 
 from pigeon.cp_models import get_best_step_fits, load_cp_model_fits
 from pigeon.ideal_observer import get_best_switch_bounds, get_switch_step_means
-from pigeon.stopping import get_stopping_model_trials
+from pigeon.stopping import get_ndt_probs, get_stopping_model_trials
 
 OUT_DIR = Path("data/processed")
 # condition: (group, block, pre-switch step mean, post-switch step mean)
@@ -47,9 +47,9 @@ def log(msg):
 
 
 def _one(args):
-    subj, cond, cp, p_ndt1 = args
+    subj, cond, cp, ndt_probs = args
     _, _, pre, post = DESIGNS[cond]
-    start_cost = 1 + p_ndt1 + 2 * (1 - p_ndt1)
+    start_cost = 1 + sum(v * p for v, p in ndt_probs.items())  # trial start + mean NDT
     r = get_best_switch_bounds(get_switch_step_means(pre, post, cp), cp, start_cost=start_cost)
     shared = {
         "subject_index": subj,
@@ -68,15 +68,15 @@ def _one(args):
 def main():
     n_workers = int(sys.argv[1]) if len(sys.argv) > 1 else 4
     fits = get_best_step_fits(load_cp_model_fits("MXSC", processed_dir=OUT_DIR))
-    p1 = fits.groupby("subject_index").ndt_p1.first()
+    ndt = get_ndt_probs(fits)
     d = get_stopping_model_trials("MXSC", [3, 4], verbose=False)
     cps = d.groupby(["subject_index", "block_index"]).change_point.agg(["first", "nunique"])
     if (cps["nunique"] != 1).any():
         raise ValueError("a subject's change point varies within a block")
     jobs = [
-        (int(s), cond, int(cps.loc[(s, blk), "first"]), float(p1[s]))
+        (int(s), cond, int(cps.loc[(s, blk), "first"]), {int(v): float(p) for v, p in ndt.loc[s].items()})
         for cond, (_, blk, _, _) in DESIGNS.items()
-        for s in p1.index
+        for s in ndt.index
         if (s, blk) in cps.index
     ]
     log(f"{len(jobs)} subject x block jobs, {n_workers} workers")

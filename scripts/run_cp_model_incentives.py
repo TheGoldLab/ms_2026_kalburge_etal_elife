@@ -42,7 +42,7 @@ from pigeon.cp_models import CHANGE_BLOCKS, CONDITIONS, FILE_PREFIX, get_best_st
 from pigeon.ideal_observer import MAX_STEPS, RC_STEP_MEAN, RC_STEP_STD
 from pigeon.incentives import score_rc_trials
 from pigeon.path_defaults import RAW_DATA_DIR
-from pigeon.stopping import KNEE_PARAMS, get_stopping_model_trials, simulate_stopping_trials
+from pigeon.stopping import KNEE_PARAMS, get_fit_ndt, get_stopping_model_trials, simulate_stopping_trials
 
 OUT_DIR = Path("data/processed")
 RATIOS = np.exp(np.linspace(np.log(0.1), np.log(10.0), 41))
@@ -75,7 +75,7 @@ def _reward_rate(task, group, f, cp, lag, bound_scale, bound_scale_post, seed):
         f["anticipation_rate"],
         f["sensory_std"],
         knee_shape=tuple(f[c] for c in KNEE_PARAMS),
-        ndt_probs=[f["ndt_p1"], f["ndt_p2"]],
+        **get_fit_ndt(f),
         change_point=cp,
         generative_mean_post=post,
         bound_scale_post=bound_scale_post,

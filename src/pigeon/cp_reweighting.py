@@ -32,9 +32,9 @@ the B3 - B4 difference of each ratio: reweighting moves the two blocks in opposi
 and anything common to both (selection, recency, the NDT rule) cancels. The RC task, with no
 change in evidence quality, is the control.
 
-The decision step is k = RT - 1 - NDT, with NDT = 1 or 2 per subject, whichever the subject's
-fit makes more likely (``ndt_p1`` >= 0.5 -> 1); the same rule is applied to data and
-simulations.
+The decision step is k = RT - 1 - NDT, with NDT per subject the value the subject's fit makes
+most likely (``ndt_p<v>`` columns; ties go to the shorter NDT); the same rule is applied to data
+and simulations.
 """
 
 import numpy as np
@@ -49,18 +49,20 @@ STATS = ("r_stop", "r_choice")
 
 def get_decision_ndt(fits: pd.DataFrame) -> pd.Series:
     """
-    Per-subject NDT (steps) used to find the decision step: 1 if the fitted ``ndt_p1`` >= 0.5, else 2.
+    Per-subject NDT (steps) used to find the decision step: the most likely fitted NDT value.
 
     Parameters
     ----------
     fits : pd.DataFrame
-        Stopping-model fit rows with ``subject_index`` and ``ndt_p1`` (e.g. get_best_step_fits).
+        Stopping-model fit rows with ``subject_index`` and ``ndt_p<v>`` columns (e.g. get_best_step_fits).
 
     Returns
     -------
-    pd.Series of int indexed by subject_index.
+    pd.Series of int indexed by subject_index (ties go to the shorter NDT).
     """
-    return fits.groupby("subject_index")["ndt_p1"].first().map(lambda p: 1 if p >= 0.5 else 2)
+    from .stopping import get_ndt_probs
+
+    return get_ndt_probs(fits).idxmax(axis=1).astype(int)
 
 
 def get_reweighting_design(

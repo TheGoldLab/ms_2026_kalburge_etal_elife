@@ -67,9 +67,10 @@ position is shown for 200 ms (``UPDATE_INTERVAL`` in the task code).
 5. **Lapse.** With probability ``lapse_rate`` the choice is random instead.
 6. **NDT.** The response comes NDT + 1 frames after the commit step,
    ``RT = k + NDT + 1`` (the ``DT = RT - NDT - 1`` convention of
-   ``get_bounds``). Default support NDT in {1, 2}: 200-400 / 400-600 ms from the
-   commit position appearing to the key press; longer delays are not
-   physiologically plausible as a sensorimotor latency.
+   ``get_bounds``). Default support NDT in {1, 2, 3}: 200-400 / 400-600 /
+   600-800 ms from the commit position appearing to the key press. Three-step
+   delays are rare in the fits but improved them over {1, 2} (Figure03S01,
+   2026-11-17), and the descriptive NDT of ``get_bounds`` already allows 1-3.
 
 Likelihood
 ----------
@@ -89,25 +90,24 @@ averages over NDT.
 the underlying walk continues, so once the pigeon reaches the wall (first step
 w with |x_w| >= WALL) it sits at the edge until the walk turns back (in ~5% of
 OL/MX wall trials it leaves the edge again before the key press). Wall trials
-answered within the NDT window (RT <= w + WALL_WINDOW, i.e. w + 3) use the ordinary
+answered within the NDT window (RT <= w + WALL_WINDOW, i.e. w + 4) use the ordinary
 likelihood. For a wall trial answered later than that, only the part of the
 trial up to the wall is used: it contributes ``S_{w-1}`` (no commit before the
 wall) times the choice probability at the wall, and the wait at the wall is
 ignored. Such long waits fall outside the model: once the pigeon reaches the
 wall nearly every bound in the fitted range is crossed, so the model predicts a
 response within NDT steps. The exact probability of the late response,
-sum over NDT d of p_d * S_{w+max(ndt_values)-d}, is a median 5-10x smaller
-than ``S_{w-1}`` at the main fits (some ~0; summed over subjects about -520 OL
+sum over NDT d of p_d * S_{w+max(ndt_values)-d}, was a median 5-10x smaller
+than ``S_{w-1}`` at the NDT {1, 2} fits (some ~0; summed over subjects about -520 OL
 and -330 MX log-likelihood units), so using it would let these trials pull the
-bound and its CV upward. Censored trials are 0.55% of OL and 1.1% of MX trials
-(main-fit trial sets; 45/60 and 37/60 subjects have at least one) and ~0.1% of
-MXSC/RC trials. The window is fixed at the main model's NDT support
-(``WALL_WINDOW``) rather than following ``ndt_values``, so a fit with a wider
-NDT support scores the same trials the same way and contains the main model.
-Letting it follow ``ndt_values`` = (1, 2, 3) moved trials answered at w + 4
-out of the censored set and cost the main parameters about 310 OL and 180 MX
-log-likelihood units summed over subjects, which the extra NDT value cannot
-recover.
+bound and its CV upward. With the NDT {1, 2} window (w + 3), censored trials
+were 0.55% of OL and 1.1% of MX trials and ~0.1% of MXSC/RC trials; the
+fit scripts log the counts for the current window. The window is fixed at the main model's NDT support
+(``WALL_WINDOW``) rather than following ``ndt_values``, so every variant
+(including one with a narrower NDT support) scores the same trials the same
+way. It matters: moving the window from w + 3 to w + 4 changed the summed
+log-likelihood by about 310 OL and 180 MX units at fixed parameters, so fits
+with different windows cannot be compared.
 
 Fitting
 -------
@@ -142,8 +142,9 @@ import scipy.stats
 from .data import WALL, get_bounds, get_data_table, get_good_trial_array
 from .path_defaults import RAW_DATA_DIR
 
-NDT_VALUES = (1, 2)
+NDT_VALUES = (1, 2, 3)
 # Steps after the first wall step within which a response uses the ordinary likelihood (see module docstring).
+# Fixed by the main model's NDT support, not by a fit's ndt_values, so every variant scores the same trials.
 WALL_WINDOW = max(NDT_VALUES) + 1
 KNOTS = (1, 6, 16)
 ANCHOR = 6  # knot where h = 1, so bound_scale is the mean bound there
@@ -474,6 +475,27 @@ def _pad_steps(steps_list):
         s = s[np.isfinite(s)]
         x[tt, : len(s)] = s
     return x, lens
+
+
+def get_wall_censored(data_table, wall=WALL):
+    """
+    Trials the likelihood censors at the wall: the pigeon reached the screen edge and the key press came more than
+    WALL_WINDOW steps later (see the module docstring).
+
+    Parameters
+    ----------
+    data_table : pd.DataFrame
+        Trials with ``steps`` (on-screen positions).
+    wall : float
+
+    Returns
+    -------
+    pd.Series of bool (index of data_table).
+    """
+    x, lens = _pad_steps(list(data_table["steps"]))
+    at_wall = np.abs(np.nan_to_num(x)) >= wall - 1e-9
+    wall_step = np.where(at_wall.any(axis=1), at_wall.argmax(axis=1), x.shape[1])
+    return pd.Series(lens > wall_step + WALL_WINDOW, index=data_table.index, name="wall_censored")
 
 
 def _trial_likelihood(
@@ -1061,6 +1083,7 @@ def fit_stopping_model(
     group_gradient=True,
     start_fit=None,
     profile=None,
+    holdout=None,
 ):
     """
     Maximum-likelihood fit of the stopping model to one subject's trials.
@@ -1190,6 +1213,11 @@ def fit_stopping_model(
         limits (it is not clipped; ``profile_in_limits`` in the output says
         whether it did). ``x0``, when given, is the full vector (including
         the held parameter, whose entry is ignored).
+    holdout : array of bool or None
+        Cross-validation: rows of ``data_table`` left out of the fit. The fit
+        uses the other rows only, and the held-out rows are scored at the
+        fitted parameters (``heldout_nll``, without the penalty). Every group
+        (and time-course value) needs training rows. None = fit all rows.
 
     Returns
     -------
@@ -1201,8 +1229,11 @@ def fit_stopping_model(
                           and ``log_g_k<knot>`` (guess-rate time course)
         ``nll``         : float, negative log-likelihood (without the penalty)
         ``objective``   : float, ``nll`` plus the smoothing penalty (what is minimized)
-        ``n_trials``    : int
+        ``n_trials``    : int, trials fit (the training trials with ``holdout``)
         ``n_params``    : int, number of free parameters (a profiled one excluded)
+        ``heldout_nll`` : float, only with ``holdout``: negative log-likelihood
+                          of the held-out trials at the fitted parameters
+        ``n_heldout``   : int, only with ``holdout``
         ``success``     : bool
         ``message``     : str
         ``theta``       : array, transformed-scale optimum
@@ -1222,6 +1253,16 @@ def fit_stopping_model(
 
     x, lens, choice_pm, group_values, group_idx, post_mask = _prepare(data_table, group_col)
     G = len(group_values)
+    if holdout is None:
+        train = np.arange(len(lens))
+        test = None
+    else:
+        holdout = np.asarray(holdout, bool)
+        if holdout.shape != (len(lens),):
+            raise ValueError("holdout needs one bool per row of data_table.")
+        train, test = np.flatnonzero(~holdout), np.flatnonzero(holdout)
+        if np.any(np.bincount(group_idx[train], minlength=G) == 0):
+            raise ValueError("holdout leaves a group with no training trials.")
     if anchor not in knots:
         raise ValueError(f"anchor {anchor} must be one of the knots {tuple(knots)}.")
     tc_values, tc_idx = None, None
@@ -1245,16 +1286,16 @@ def fit_stopping_model(
     )
 
     if x0 is None:
-        k = np.clip(lens - 2, 0, x.shape[1] - 1)
-        ax_k = np.abs(x[np.arange(len(k)), k])[k > 0]
+        k = np.clip(lens[train] - 2, 0, x.shape[1] - 1)
+        ax_k = np.abs(x[train][np.arange(len(k)), k])[k > 0]
         med = float(np.clip(np.nanmedian(ax_k) if ax_k.size else 0.1, 0.02, 1.0))
-        step_sd = np.nanstd(np.diff(x, axis=1))
+        step_sd = np.nanstd(np.diff(x[train], axis=1))
         start = {
             "bound_scale": np.full(G, np.log(med)),
             "bound_cv": np.full(G, np.log(0.4)),
             "guess_rate": np.full(G, scipy.special.logit(0.02)),
             "lapse_rate": np.full(G, scipy.special.logit(0.03)),
-            "anticipation_rate": np.full(G, scipy.special.logit(max(np.mean(lens <= 2), 0.005))),
+            "anticipation_rate": np.full(G, scipy.special.logit(max(np.mean(lens[train] <= 2), 0.005))),
             "bound_scale_post": np.full(G, np.log(med)),
             "guess_rate_post": np.full(G, scipy.special.logit(0.02)),
             "slope_post": np.zeros(G),
@@ -1285,9 +1326,9 @@ def fit_stopping_model(
         x0s = [x0]
 
     def nll_of(p, idx=None):
-        """Negative log-likelihood of all trials, or of the trials in ``idx``."""
+        """Negative log-likelihood of the training trials (all trials without ``holdout``), or of the trials in ``idx``."""
         if idx is None:
-            idx = slice(None)
+            idx = train
         lik = _trial_likelihood(
             x[idx],
             lens[idx],
@@ -1326,7 +1367,7 @@ def fit_stopping_model(
         return nll + penalty_of(p), nll
 
     owner = lay.owners(per_group_shapes=time_course == "per_group" and tc_idx is None)
-    group_rows = [np.flatnonzero(group_idx == g) for g in range(G)]
+    group_rows = [train[group_idx[train] == g] for g in range(G)]
     upper = np.array([hi for _, hi in lay.limits()])
     fd_step = np.sqrt(np.finfo(float).eps)
 
@@ -1406,7 +1447,7 @@ def fit_stopping_model(
     cols = list(GROUP_PARAMS) + [f"{q}_post" for q in lay.post_params] + slope_cols
     table = pd.DataFrame({c: p[c] for c in cols})
     table.insert(0, "group", group_values)
-    table["n_trials"] = np.bincount(group_idx, minlength=G)
+    table["n_trials"] = np.bincount(group_idx[train], minlength=G)
     has_post = np.bincount(group_idx, weights=post_mask.any(axis=1), minlength=G) > 0
     for q in [f"{q}_post" for q in lay.post_params] + slope_cols:
         table.loc[~has_post, q] = np.nan
@@ -1431,7 +1472,7 @@ def fit_stopping_model(
         gi, si = (pairs.index.get_level_values(c).to_numpy() for c in ("g", "s"))
         table = table.iloc[gi].reset_index(drop=True)
         table.insert(1, "time_course_group", tc_values[si])
-        table["n_trials"] = pairs.to_numpy()
+        table["n_trials"] = pairs.to_numpy()  # all rows of the group x shape (with holdout, not just training)
         shape_cols = list(KNEE_PARAMS) if lay.knee else [f"log_h_k{kn}" for kn in knots]
         shapes = (
             np.stack([p[c] for c in KNEE_PARAMS], axis=1)
@@ -1443,12 +1484,15 @@ def fit_stopping_model(
     extra = {}
     if profile is not None:
         extra["profile_in_limits"] = bool(fix_limits[0] <= theta_hat[i_fix] <= fix_limits[1])
+    if test is not None:
+        extra["heldout_nll"] = float(nll_of(p, test))
+        extra["n_heldout"] = len(test)
     return {
         **extra,
         "params": table,
         "nll": float(nll),
         "objective": float(obj),
-        "n_trials": len(lens),
+        "n_trials": len(train),
         "n_params": len(res.x),
         "success": bool(res.success),
         "message": str(res.message),
@@ -1469,7 +1513,7 @@ def simulate_stopping_trials(
     log_h=None,
     knots=KNOTS,
     ndt_values=NDT_VALUES,
-    ndt_probs=(1.0, 0.0),
+    ndt_probs=None,
     change_point=0,
     generative_mean_post=None,
     bound_scale_post=None,
@@ -1503,7 +1547,7 @@ def simulate_stopping_trials(
         log h at the knots (0 at the anchor knot); None = flat.
     knots : sequence of int
     ndt_values, ndt_probs : sequences
-        NDT support and probabilities.
+        NDT support and probabilities (``ndt_probs`` None: always the first value).
     change_point : int or (num_trials,) array
         Position index from which post values apply (0 = none). As in the task,
         the step that produces position ``change_point`` is the first drawn
@@ -1612,6 +1656,8 @@ def simulate_stopping_trials(
     ctype[k > last] = "cap"
     k = np.minimum(k, last)
 
+    if ndt_probs is None:
+        ndt_probs = np.eye(len(ndt_values))[0]
     ndt = rng.choice(np.asarray(ndt_values), n, p=np.asarray(ndt_probs) / np.sum(ndt_probs))
     rows = np.arange(n)
     side = np.sign(perceived[rows, k])
@@ -1650,6 +1696,83 @@ def simulate_stopping_trials(
     )
 
 
+def get_ndt_values(fits):
+    """
+    NDT support of a fit table, from its ``ndt_p<v>`` columns.
+
+    Parameters
+    ----------
+    fits : pd.DataFrame
+        Output of fit_stopping_models (or one subject's rows of it).
+
+    Returns
+    -------
+    tuple of int, sorted
+    """
+    values = tuple(sorted(int(c[5:]) for c in fits.columns if c.startswith("ndt_p")))
+    if not values:
+        raise ValueError("fits have no ndt_p<v> columns.")
+    return values
+
+
+def get_fit_ndt(fit_row):
+    """
+    NDT support and probabilities of one fit row (``ndt_p<v>`` entries), for simulate_stopping_trials.
+
+    Parameters
+    ----------
+    fit_row : pd.Series
+        One row of a fit_stopping_models table.
+
+    Returns
+    -------
+    dict with ``ndt_values`` (tuple of int, sorted) and ``ndt_probs`` (tuple of float), to
+    pass as keyword arguments.
+    """
+    cols = sorted((c for c in fit_row.index if str(c).startswith("ndt_p")), key=lambda c: int(c[5:]))
+    if not cols:
+        raise ValueError("fit row has no ndt_p<v> entries.")
+    return {"ndt_values": tuple(int(c[5:]) for c in cols), "ndt_probs": tuple(float(fit_row[c]) for c in cols)}
+
+
+def get_ndt_probs(fits):
+    """
+    Per-subject NDT probabilities from a fit table.
+
+    Parameters
+    ----------
+    fits : pd.DataFrame
+        Output of fit_stopping_models (``subject_index`` and ``ndt_p<v>`` columns).
+
+    Returns
+    -------
+    pd.DataFrame indexed by ``subject_index``, one column per NDT value (int),
+    rows summing to 1. Subjects whose fit failed (NaN) are left out.
+    """
+    values = get_ndt_values(fits)
+    probs = fits.groupby("subject_index")[[f"ndt_p{v}" for v in values]].first().dropna()
+    probs.columns = list(values)
+    return probs
+
+
+def get_mean_ndt_probs(fits):
+    """
+    NDT probabilities averaged over subjects (the cohort's NDT distribution used by the simulations).
+
+    Parameters
+    ----------
+    fits : pd.DataFrame
+        Output of fit_stopping_models.
+
+    Returns
+    -------
+    dict {ndt value (int): probability}, summing to 1.
+    """
+    mean = get_ndt_probs(fits).mean()
+    mean = mean / mean.sum()
+    return {int(v): float(p) for v, p in mean.items()}
+
+
 def _params_from_fits(fit_rows, knots=KNOTS):
     """Natural-scale parameter dict (stopping_model_nll format) from one subject's fit rows, sorted by group."""
     if "time_course_group" in fit_rows:
@@ -1682,7 +1805,7 @@ def get_commit_type_probabilities(
     fits,
     group_col="condition",
     knots=KNOTS,
-    ndt_values=NDT_VALUES,
+    ndt_values=None,
     n_quad=24,
     wall=WALL,
     pre_slope_anchor="change_point",
@@ -1706,6 +1829,8 @@ def get_commit_type_probabilities(
     group_col, knots, ndt_values, n_quad, wall, pre_slope_anchor
         As in fit_stopping_model; ``pre_slope_anchor`` must be the one the
         fits were made with (fit tables do not record it).
+        ``ndt_values`` None (default) takes the NDT support from the fits'
+        ``ndt_p<v>`` columns.
 
     Returns
     -------
@@ -1713,6 +1838,7 @@ def get_commit_type_probabilities(
     and subjects or groups without a fit.
     """
     out = pd.Series(np.nan, index=data_table.index, name="p_guess")
+    ndt_values = get_ndt_values(fits) if ndt_values is None else ndt_values
     for d, args, kwargs in _subject_likelihood_inputs(data_table, fits, group_col, knots, pre_slope_anchor):
         lik, lik_guess, lik_wall = _trial_likelihood(
             *args, **kwargs, ndt_values=ndt_values, n_quad=n_quad, wall=wall, return_parts=True
@@ -1757,7 +1883,7 @@ def get_choice_probabilities(
     fits,
     group_col="condition",
     knots=KNOTS,
-    ndt_values=NDT_VALUES,
+    ndt_values=None,
     n_quad=24,
     wall=WALL,
     pre_slope_anchor="change_point",
@@ -1781,6 +1907,8 @@ def get_choice_probabilities(
     group_col, knots, ndt_values, n_quad, wall, pre_slope_anchor
         As in fit_stopping_model; ``pre_slope_anchor`` must be the one the
         fits were made with (fit tables do not record it).
+        ``ndt_values`` None (default) takes the NDT support from the fits'
+        ``ndt_p<v>`` columns.
 
     Returns
     -------
@@ -1788,6 +1916,7 @@ def get_choice_probabilities(
     without a fit.
     """
     out = pd.Series(np.nan, index=data_table.index, name="p_right")
+    ndt_values = get_ndt_values(fits) if ndt_values is None else ndt_values
     for d, (x, lens, _, group_idx, post_mask, q, knots_), kwargs in _subject_likelihood_inputs(
         data_table, fits, group_col, knots, pre_slope_anchor
     ):
@@ -1865,13 +1994,146 @@ def fit_stopping_models(data_table, max_workers=None, subject_kwargs=None, **kwa
     return pd.concat(rows, ignore_index=True)
 
 
+CV_FOLDS = 5
+
+
+def get_cv_folds(data_table, n_folds=CV_FOLDS, group_col="condition"):
+    """
+    Interleaved cross-validation folds: within each subject x group, trials in order are dealt to folds 0, 1, ..., n_folds - 1, 0, ...
+
+    Dealing in trial order puts every part of a block (early, adapting trials
+    and late ones) in every fold, and every group in every training set, so
+    per-group parameters stay identified when a fold is held out.
+
+    Parameters
+    ----------
+    data_table : pd.DataFrame
+        Trials (``subject_index``, ``group_col``; ordered by ``trial_number`` if
+        present, else by row order).
+    n_folds : int
+    group_col : str
+
+    Returns
+    -------
+    pd.Series of int (index of data_table), the fold of each trial.
+    """
+    order = data_table.sort_values("trial_number", kind="stable") if "trial_number" in data_table else data_table
+    rank = order.groupby(["subject_index", group_col], sort=False).cumcount()
+    return (rank % n_folds).reindex(data_table.index).astype(int).rename("fold")
+
+
+def _cv_one(args):
+    """Worker for cross_validate_stopping_models: one subject, one held-out fold."""
+    subject, fold, table, holdout, kwargs = args
+    try:
+        fit = fit_stopping_model(table, holdout=holdout, **kwargs)
+    except Exception as err:  # noqa: BLE001 -- report per-fold failures instead of losing the whole run
+        return {"subject_index": subject, "fold": fold, "success": False, "error": repr(err)}
+    return {
+        "subject_index": subject,
+        "fold": fold,
+        "heldout_nll": fit["heldout_nll"],
+        "n_heldout": fit["n_heldout"],
+        "train_nll": fit["nll"],
+        "train_objective": fit["objective"],
+        "n_params": fit["n_params"],
+        "success": fit["success"],
+        "error": None,
+    }
+
+
+def cross_validate_stopping_models(
+    data_table, fits, n_folds=CV_FOLDS, max_workers=None, subject_kwargs=None, multi_start=False, **kwargs
+):
+    """
+    K-fold cross-validated likelihood of the stopping model, per subject.
+
+    Each subject is refit ``n_folds`` times, each time without one fold of
+    trials (get_cv_folds), and the held-out fold is scored at the refit
+    parameters. Summed over folds, the held-out negative log-likelihood scores
+    how well the model predicts choices and RTs of trials it was not fit to;
+    differences between models need no parameter-count correction (unlike AIC)
+    and are unaffected by the smoothing prior, which is used for fitting only.
+
+    Each fold's fit starts from the subject's full-data fit (``fits``), which
+    makes it fast; the full-data fit has seen the held-out trials, but it is
+    only a starting point, and the fold's fit runs to its own optimum.
+
+    Parameters
+    ----------
+    data_table : pd.DataFrame
+        The trials the fits were made on.
+    fits : pd.DataFrame
+        Output of fit_stopping_models for the same model and trials.
+    n_folds : int
+    max_workers : int or None
+        Processes (None = all cores; 1 = no pool).
+    subject_kwargs : dict or None
+        {subject_index: dict} of per-subject overrides of ``kwargs``.
+    multi_start : bool
+        Also run each fold from fit_stopping_model's starting knees (slower;
+        default False: the warm start only).
+    **kwargs
+        The model's fit_stopping_model settings (as given to fit_stopping_models
+        for ``fits``), including ``group_col``.
+
+    Returns
+    -------
+    pd.DataFrame, one row per (subject, fold): ``heldout_nll``, ``n_heldout``,
+    ``train_nll``, ``train_objective``, ``n_params``, ``success``, ``error``.
+    """
+    subject_kwargs = subject_kwargs or {}
+    group_col = kwargs.get("group_col", "block_index")
+    folds = get_cv_folds(data_table, n_folds, group_col)
+    jobs = []
+    for subject, d in data_table.groupby("subject_index"):
+        rows = fits[(fits["subject_index"] == subject) & fits["bound_scale"].notna()]
+        if rows.empty:
+            continue
+        kw = {**kwargs, **subject_kwargs.get(subject, {}), "start_fit": rows}
+        if not multi_start:
+            kw["knee_starts"] = ()
+        for fold in range(n_folds):
+            jobs.append((subject, fold, d, (folds.loc[d.index] == fold).to_numpy(), kw))
+    if max_workers == 1:
+        results = [_cv_one(job) for job in jobs]
+    else:
+        from concurrent.futures import ProcessPoolExecutor
+
+        with ProcessPoolExecutor(max_workers=max_workers) as pool:
+            results = list(pool.map(_cv_one, jobs))
+    return pd.DataFrame(results)
+
+
+def get_cv_nll(cv):
+    """
+    Cross-validated negative log-likelihood per subject (summed over folds).
+
+    Parameters
+    ----------
+    cv : pd.DataFrame
+        Output of cross_validate_stopping_models (optionally with a ``task``
+        column, which is kept in the index).
+
+    Returns
+    -------
+    pd.Series indexed by ``subject_index`` (or (``task``, ``subject_index``));
+    NaN for a subject with a fold whose fit raised (no ``heldout_nll``). Folds
+    whose optimizer reported non-convergence are kept (``success`` says which).
+    """
+    keys = ["task", "subject_index"] if "task" in cv else ["subject_index"]
+    nll = cv["heldout_nll"] if "heldout_nll" in cv else pd.Series(np.nan, index=cv.index)
+    g = cv.assign(_nll=nll).groupby(keys)["_nll"]
+    return g.sum(min_count=1).where(g.count() == g.size()).rename("cv_nll")
+
+
 def simulate_stopping_data_table(
     data_table,
     fits,
     group_col="block_index",
     post_generative_mean=None,
     knots=KNOTS,
-    ndt_values=NDT_VALUES,
+    ndt_values=None,
     num_reps=1,
     max_steps=200,
     wall=WALL,
@@ -1897,8 +2159,10 @@ def simulate_stopping_data_table(
     post_generative_mean : dict or None
         {block_index: post-change step mean magnitude} for change-point
         blocks; required if any trial has a change point.
-    knots, ndt_values : sequences
+    knots : sequence
         Must match the fits.
+    ndt_values : sequence or None
+        NDT support; None (default) takes it from the fits' ``ndt_p<v>`` columns.
     num_reps : int
     max_steps, wall : see simulate_stopping_trials.
     rng : np.random.Generator or None
@@ -1917,6 +2181,7 @@ def simulate_stopping_data_table(
         raise ValueError("Fits with time_course_col (one row per group x time-course value) are not supported here.")
     if rng is None:
         rng = np.random.default_rng()
+    ndt_values = get_ndt_values(fits) if ndt_values is None else ndt_values
     d = data_table.copy()
     d["_mean"] = (d["snr"].abs() * d["step_std"]).round(6)
     d["_cp"] = d["change_point"].fillna(0).astype(int) if "change_point" in d else 0

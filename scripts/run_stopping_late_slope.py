@@ -25,7 +25,7 @@ import numpy as np
 import pandas as pd
 import scipy.stats
 
-from pigeon.stopping import fit_stopping_model, get_stopping_model_trials
+from pigeon.stopping import fit_stopping_model, get_fit_ndt, get_stopping_model_trials
 
 OUT = Path("data/processed/stopping_late_slope.pkl")
 DATASETS = {"OL": [1, 2, 3, 4, 5, 6], "MX": [1, 2, 3]}
@@ -75,7 +75,7 @@ def main():
                 "log_h_start": f.log_h_start,
                 "knee": f.knee,
                 "sensory_std": f.sensory_std,
-                "ndt_probs": [f.ndt_p1, f.ndt_p2],
+                "ndt_probs": get_fit_ndt(f)["ndt_probs"],
             }
             jobs.append((task, subject, condition, d, fixed))
     log(f"{len(jobs)} subject x condition fits (x2: alternative and null)")

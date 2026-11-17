@@ -38,6 +38,8 @@ PARAMS = [
     "anticipation_rate",
     "sensory_std",
     "ndt_p1",
+    "ndt_p2",
+    "ndt_p3",
     "log_h_start",
     "knee",
     "late_slope",
