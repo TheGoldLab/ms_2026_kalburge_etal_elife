@@ -1,8 +1,8 @@
 """Schematic panels of the stopping model, drawn with the model's own time-course code.
 
-These panels illustrate the trial-level stopping model (``pigeon.stopping``) at the top of two supplements:
+These panels illustrate the trial-level stopping model (``pigeon.stopping``) at the top of two figures:
 
-- Figure 3 Supplement 1 (the main model and its alternatives): ``draw_bound_anatomy`` (bound over a trial:
+- Figure 3 (panels A-E, the main model): ``draw_bound_anatomy`` (bound over a trial:
   starting level, pivot bound at the knee, late slope, trial-to-trial spread), ``draw_one_trial`` (true vs. perceived
   path, commit at the first perceived crossing, key press NDT steps later), and ``draw_other_commits`` (pure
   guess, early guess, lapse).
@@ -229,7 +229,7 @@ def draw_one_trial(ax):
     # Leaders end where the line and the circles are clearly apart (step 1.5 on the line, the step-1 circle), so
     # it is unambiguous that the line is the real position and the circles the perceived ones; the line's label
     # is black, the circles' label the circles' gray.
-    _annotate(ax, "Petey's position", (1.5, (x[1] + x[2]) / 2), (0.8, -0.40), relpos=(0.1, 1))
+    _annotate(ax, "Pigeon position", (1.5, (x[1] + x[2]) / 2), (0.8, -0.40), relpos=(0.1, 1))
     _annotate(ax, "perceived", (1, y[1]), (2.2, 0.31), color="0.5")
     ax.set_title("One trial", **TITLE_KW)
 

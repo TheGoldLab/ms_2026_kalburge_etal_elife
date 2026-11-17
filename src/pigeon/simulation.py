@@ -16,7 +16,7 @@ Uses
   ``get_simulated_data_table``; Design_cpSNRs also calls it directly.
 - ``get_simulated_data_table`` (whole blocks under the task's step budget and
   reward rules, measured like real data): the reward rate of fixed bounds in
-  Figure02S01, Figure04, Figure04S01 and Figure05.
+  Figure02S01, Figure04, Figure04S02 and Figure05.
 
 Constants
 ---------

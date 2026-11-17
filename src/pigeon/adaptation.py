@@ -2,7 +2,7 @@
 Within-block adaptation curves and time constants (tau), and trial-to-trial structure of the bound.
 
 The curves and group tau fits give panels D-F of Figure04_RRvsBound and
-Figure04S01_RRvsBoundPD.
+Figure04S02_RRvsBoundPD.
 
 Pipeline
 --------

@@ -72,8 +72,8 @@ def median_color(p: float, alpha: float = 0.05) -> str:
     return DATA_COLOR if p < alpha else NS_COLOR
 
 
-# Commit sources in the model (Figs 3F and 3S3C): guesses orange, lapses (random choices) dark gray.
-# In Fig 3F lapses are white hatching over each source's bar (the lapse share of that source); in
+# Commit sources in the model (Figs 3H and 3S3C): guesses orange, lapses (random choices) dark gray.
+# In Fig 3H lapses are white hatching over each source's bar (the lapse share of that source); in
 # Fig 3S3C, where lapse is a category of its own, they are solid ``LAPSE_BAR['color']``.
 GUESS_COLOR = "tab:orange"
 LAPSE_BAR = {"color": "0.3", "edgecolor": "w", "hatch": "////"}

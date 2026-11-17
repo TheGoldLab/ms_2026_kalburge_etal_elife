@@ -83,15 +83,15 @@ In `notebooks/figures/` (`Figure` notebooks), `notebooks/explore/` (`Explore_`) 
 |---|---|
 | `Figure02_performanceSummary` | Example trajectories, NDT congruence, accuracy vs. median DT with the ideal observer (cohort 1) |
 | `Figure02S01_RRSummary` | Reward rate as % of the best fixed bound's, all blocks of both cohorts |
-| `Figure03_boundSummary` | The direct bound measure vs. the stopping model's bound; bound shape; sources of commitments |
-| `Figure03S01_modelComparison` | Stopping-model schematic, model comparison (ΔAIC vs. alternative stopping models) and parameter recovery (bootstrap) |
+| `Figure03_boundSummary` | Stopping-model schematic; the direct bound measure, data vs. model; bound shape; sources of commitments |
+| `Figure03S01_modelComparison` | Model comparison (ΔAIC vs. alternative stopping models) and parameter recovery (bootstrap) |
 | `Figure03S02_modelFitQuality` | RT distributions and accuracy vs. RT, data vs. model |
 | `Figure03S03_suboptimalBehavior` | Trial-by-trial choice prediction vs. guess + lapse fraction; incongruent choices and premature crossings, data vs. model, and their sources in the model |
 | `Figure03S04_stepsBeforeDecision` | Last and penultimate steps before the decision, data vs. model |
-| `Figure03S05_sequentialStructure` | Trial-to-trial variability of the measured bound and post-error change, data vs. model |
-| `Figure03S06_conditionalAccuracy` | Conditional accuracy functions, data vs. model |
+| `Figure03S05_conditionalAccuracy` | Conditional accuracy functions, data vs. model |
 | `Figure04_RRvsBound` | Pivot bound vs. reward rate with the fixed-bound optimum; within-block adaptation |
-| `Figure04S01_RRvsBoundPD` | The same for the predefined-bound task |
+| `Figure04S01_postErrorBound` | Post-error change in the bound, data vs. model (no trial history); early- vs. late-block test for the text |
+| `Figure04S02_RRvsBoundPD` | The same for the predefined-bound task |
 | `Figure05_mixedVsBlockedSNR` | Low- vs. high-SNR pivot bounds, blocked vs. mixed SNR, on reward-rate surfaces |
 | `Figure05S01_collapseByCondition` | Late bound slope (after the transition) in every condition |
 | `Figure05S02_blockedSNRPD` | Low- vs. high-SNR bounds in the predefined-bound task (Figure 5's top row for PD) |
@@ -139,6 +139,6 @@ folder of that name.
 | `ideal_observer.py` | Reward-rate-optimal bounds by dynamic programming: zero-SNR mixtures (Fig 5S3), the change-point ideal observers (Figs 6, 7), RC task design |
 | `cp_models.py` | Load and summarize the change-point model set (Figs 6, 7, 6S1, 7S1): model comparison, step timing, block parameters, incentives, step-ratio null |
 | `incentives.py` | Reward-rate moments of bound policies (ideal participant) and their discriminability from the best policy within a block |
-| `schematic.py` | Schematic panels of the stopping model and the change-point models (Figs 3S1, 6S1) |
+| `schematic.py` | Schematic panels of the stopping model and the change-point models (Figs 3, 6S1) |
 | `plotting.py` | Shared figure style: fonts and sizes, color roles, panel letters, p and ρ formatting |
 | `path_defaults.py` | All file and directory paths |

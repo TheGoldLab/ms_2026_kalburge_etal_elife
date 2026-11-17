@@ -18,3 +18,6 @@ data/processed/stopping_fits_round*/
 
 # PsychoJS library copied in for local task runs (installed by PsychoPy, not ours)
 task/*/lib/
+
+# Run logs of the overnight queues
+data/processed/logs_*/
