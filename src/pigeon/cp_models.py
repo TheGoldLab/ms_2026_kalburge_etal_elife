@@ -184,9 +184,40 @@ def get_cv_step_nll(model_cv: dict) -> pd.DataFrame:
     return best[cols + (["heldout_lik"] if "heldout_lik" in best else [])]
 
 
+def get_cv_step_nll_at_lag(model_cv: dict, lags: pd.Series) -> pd.DataFrame:
+    """
+    Held-out NLL of the step model at a given lag per subject (no lag choice inside the folds).
+
+    Ramp and collapse are cross-validated at each subject's full-data best lag, a lag chosen
+    with the held-out trials included. Scoring the step model at that same lag gives both
+    sides of a ramp/collapse-vs-step comparison the same benefit from that choice, so it
+    cancels; comparing them with get_cv_step_nll (lag chosen per fold) would credit
+    ramp/collapse with the in-sample lag choice (~125-165 LL in RC).
+
+    Parameters
+    ----------
+    model_cv : dict
+        {name: CV table} as from load_cp_model_cv (needs the ``step_lag<D>`` entries).
+    lags : pd.Series
+        Lag per subject, indexed by subject_index.
+
+    Returns
+    -------
+    pd.DataFrame, one row per (subject_index, fold), columns as in get_cv_step_nll.
+    """
+    steps = pd.concat([c for name, c in model_cv.items() if name.startswith("step_lag")], ignore_index=True)
+    steps = steps[steps["lag"] == steps["subject_index"].map(lags)]
+    cols = ["subject_index", "fold", "lag", "heldout_nll", "success"]
+    return steps[cols + (["heldout_lik"] if "heldout_lik" in steps else [])].reset_index(drop=True)
+
+
 def get_cp_cv_comparison(model_cv: dict, lik_floor: float | None = None) -> pd.DataFrame:
     """
     Per-subject cross-validated NLL (summed over folds) of each model in the set.
+
+    Compare ramp and collapse with ``cv_nll_step_at_lag`` (step at the same full-data
+    lag), not with ``cv_nll_step``: see get_cv_step_nll_at_lag. ``cv_nll_step`` (lag
+    chosen per fold) is the score for testing the step against none or a fixed lag.
 
     Parameters
     ----------
@@ -199,7 +230,8 @@ def get_cp_cv_comparison(model_cv: dict, lik_floor: float | None = None) -> pd.D
     Returns
     -------
     pd.DataFrame indexed by subject_index: ``cv_nll_<model>`` for none / step / ramp /
-    collapse (those present); NaN where a fold's fit raised.
+    collapse (those present), plus ``cv_nll_step_at_lag`` when ramp or collapse is
+    present; NaN where a fold's fit raised or a subject's lag was not cross-validated.
     """
     from pigeon.stopping import CV_LIK_FLOOR, get_cv_nll
 
@@ -207,6 +239,13 @@ def get_cp_cv_comparison(model_cv: dict, lik_floor: float | None = None) -> pd.D
     out = {}
     if any(name.startswith("step_lag") for name in model_cv):
         out["cv_nll_step"] = get_cv_nll(get_cv_step_nll(model_cv), lik_floor)
+        lagged = [model_cv[name] for name in ("ramp", "collapse") if name in model_cv]
+        if lagged:
+            lags = lagged[0].groupby("subject_index")["lag"].first()
+            if any(not c.groupby("subject_index")["lag"].first().equals(lags) for c in lagged[1:]):
+                raise ValueError("ramp and collapse CV tables use different lags.")
+            at_lag = get_cv_nll(get_cv_step_nll_at_lag(model_cv, lags), lik_floor)
+            out["cv_nll_step_at_lag"] = at_lag.reindex(lags.index)
     for name in ("none", "ramp", "collapse"):
         if name in model_cv:
             out[f"cv_nll_{name}"] = get_cv_nll(model_cv[name].drop(columns="task", errors="ignore"), lik_floor)

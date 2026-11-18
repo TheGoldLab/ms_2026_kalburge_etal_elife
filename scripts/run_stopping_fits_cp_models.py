@@ -49,7 +49,9 @@ stopping_cv_<cp|rc>_models_<model>.pkl (one row per subject x fold; existing fil
 are loaded unless ``--refit`` or ``--redo-cv``, which reruns the CV but loads the fits). Each step lag is cross-validated separately, so the
 step model's held-out likelihood can choose the lag on each fold's training trials
 (pigeon.cp_models.get_cv_step_nll); ramp and collapse are cross-validated at the
-full-data best lag, the same lag as the step model they are compared with.
+full-data best lag, so they are compared with the step model scored at that same lag
+(pigeon.cp_models.get_cv_step_nll_at_lag), not with the lag-per-fold step score, which
+would credit them with the full-data lag choice.
 """
 
 import argparse

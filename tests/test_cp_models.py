@@ -20,6 +20,7 @@ from pigeon.cp_models import (
     get_cp_model_comparison,
     get_cp_model_file,
     get_cv_step_nll,
+    get_cv_step_nll_at_lag,
     get_pooled_ll_gain,
     get_profile_ci,
     get_step_null_comparison,
@@ -218,3 +219,35 @@ def test_cv_step_nll_chooses_the_lag_on_training_trials():
     none = cv[cv.lag == 0].assign(heldout_nll=[4.0, 4.0])
     comp = get_cp_cv_comparison({**model_cv, "none": none})
     assert comp.loc[1, "cv_nll_step"] == 8.0 and comp.loc[1, "cv_nll_none"] == 8.0
+    assert "cv_nll_step_at_lag" not in comp  # only with ramp/collapse
+
+
+def test_cv_comparison_scores_step_at_the_ramp_lag():
+    """Ramp/collapse are compared with the step at their own (full-data) lag, not the lag chosen per fold."""
+    rows = []
+    for subj, ramp_lag in ((1, 0), (2, 1)):
+        for fold in (0, 1):
+            for lag, train, held in ((-1, 5.0, 9.0), (0, 8.0, 2.0), (1, 9.0, 3.0)):
+                rows.append(
+                    {
+                        "subject_index": subj,
+                        "fold": fold,
+                        "lag": lag,
+                        "train_nll": train,
+                        "heldout_nll": held,
+                        "success": True,
+                    }
+                )
+    cv = pd.DataFrame(rows)
+    model_cv = {f"step_lag{lag}": g for lag, g in cv.groupby("lag")}
+    ramp = cv[cv.lag == 0].assign(lag=lambda d: d.subject_index.map({1: 0, 2: 1}), heldout_nll=1.0)
+    lags = pd.Series({1: 0, 2: 1})
+    at_lag = get_cv_step_nll_at_lag(model_cv, lags)
+    assert len(at_lag) == 4 and (at_lag.lag == at_lag.subject_index.map(lags)).all()
+    comp = get_cp_cv_comparison({**model_cv, "ramp": ramp})
+    assert comp.loc[1, "cv_nll_step"] == 18.0  # lag -1 wins on training NLL in every fold
+    assert comp.loc[1, "cv_nll_step_at_lag"] == 4.0 and comp.loc[2, "cv_nll_step_at_lag"] == 6.0
+    assert comp.loc[2, "cv_nll_ramp"] == 2.0
+    collapse = ramp.assign(lag=0)
+    with pytest.raises(ValueError, match="different lags"):
+        get_cp_cv_comparison({**model_cv, "ramp": ramp, "collapse": collapse})
