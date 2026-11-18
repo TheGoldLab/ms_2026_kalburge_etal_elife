@@ -19,6 +19,7 @@ import pandas as pd
 import pytest
 
 from pigeon.stopping import (
+    CV_LIK_FLOOR,
     KNEE_PARAMS,
     KNOTS,
     _knee_log_h,
@@ -32,6 +33,7 @@ from pigeon.stopping import (
     get_commit_sources,
     get_commit_type_probabilities,
     get_cv_folds,
+    get_cv_n_floored,
     get_cv_nll,
     get_guess_share,
     get_pivot_at_limit,
@@ -888,6 +890,22 @@ def test_holdout_fits_training_rows_and_scores_the_rest():
     params = {**{k: p[k] for k in TRUE}, **fixed, "ndt_probs": NDT_PROBS}
     assert r["heldout_nll"] == pytest.approx(stopping_model_nll(d[holdout], params, group_col=None), rel=1e-9)
     assert r["nll"] == pytest.approx(stopping_model_nll(d[~holdout], params, group_col=None), rel=1e-9)
+    assert r["heldout_lik"].shape == (holdout.sum(),)
+    assert r["heldout_nll"] == pytest.approx(-np.log(np.maximum(r["heldout_lik"], CV_LIK_FLOOR)).sum(), rel=1e-12)
+
+
+def test_cv_nll_floors_each_held_out_trial_and_rescores():
+    """get_cv_nll floors each held-out trial's likelihood (a zero costs -log(floor), not 691) and rescores at other floors."""
+    lik = [np.array([0.5, 0.0]), np.array([0.25, 1e-5])]
+    cv = pd.DataFrame({"subject_index": [1, 1], "fold": [0, 1], "heldout_lik": lik, "heldout_nll": [0.0, 0.0]})
+    expected = -np.log(0.5) - 2 * np.log(CV_LIK_FLOOR) - np.log(0.25)
+    assert get_cv_nll(cv).loc[1] == pytest.approx(expected)
+    assert get_cv_nll(cv, lik_floor=1e-6).loc[1] == pytest.approx(
+        -np.log(0.5) - np.log(1e-6) - np.log(0.25) - np.log(1e-5)
+    )
+    assert get_cv_n_floored(cv).loc[1] == 2 and get_cv_n_floored(cv, 1e-6).loc[1] == 1
+    with pytest.raises(ValueError):
+        get_cv_nll(cv.drop(columns="heldout_lik"), lik_floor=1e-6)
 
 
 @pytest.mark.slow

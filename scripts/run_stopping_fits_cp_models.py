@@ -46,7 +46,7 @@ re-point the raw and processed folders.
 ``--cv`` also cross-validates every model fit here (pigeon.stopping.
 cross_validate_stopping_models; each fold refit from the full-data fit) and writes
 stopping_cv_<cp|rc>_models_<model>.pkl (one row per subject x fold; existing files
-are loaded unless ``--refit``). Each step lag is cross-validated separately, so the
+are loaded unless ``--refit`` or ``--redo-cv``, which reruns the CV but loads the fits). Each step lag is cross-validated separately, so the
 step model's held-out likelihood can choose the lag on each fold's training trials
 (pigeon.cp_models.get_cv_step_nll); ramp and collapse are cross-validated at the
 full-data best lag, the same lag as the step model they are compared with.
@@ -111,7 +111,14 @@ def fit_model(data_table, task, name, warm=None, lag=0, **kwargs):
 
 
 def main(
-    task="MXSC", models=MODELS, ramp_steps=RAMP_STEPS, refit=False, data_dir=RAW_DATA_DIR, out_dir=OUT_DIR, cv=False
+    task="MXSC",
+    models=MODELS,
+    ramp_steps=RAMP_STEPS,
+    refit=False,
+    data_dir=RAW_DATA_DIR,
+    out_dir=OUT_DIR,
+    cv=False,
+    redo_cv=False,
 ):
     d = get_stopping_model_trials(task, BLOCKS, data_dir=data_dir)
     n_blocks = d.groupby("subject_index")["block_index"].nunique()
@@ -136,7 +143,7 @@ def main(
             log(f"wrote {out}")
         if cv:
             cv_out = get_out_file(out_dir, task, name, kind="cv")
-            if cv_out.exists() and not refit:
+            if cv_out.exists() and not (refit or redo_cv):
                 log(f"{name} CV: loaded {cv_out}")
             else:
                 t0 = time.time()
@@ -145,7 +152,8 @@ def main(
                 c.to_pickle(cv_out)
                 log(
                     f"{name} CV: {c.subject_index.nunique()} subjects in {(time.time() - t0) / 60:.1f} min; "
-                    f"{int(c.heldout_nll.isna().sum())} folds failed; wrote {cv_out}"
+                    f"{int(c.heldout_nll.isna().sum())} folds failed, {int(c.n_floored.sum())} of "
+                    f"{int(c.n_heldout.sum())} held-out trials at the likelihood floor; wrote {cv_out}"
                 )
         return f
 
@@ -213,5 +221,15 @@ if __name__ == "__main__":
     parser.add_argument("--data-dir", type=Path, default=RAW_DATA_DIR)
     parser.add_argument("--out-dir", type=Path, default=OUT_DIR)
     parser.add_argument("--cv", action="store_true")
+    parser.add_argument("--redo-cv", action="store_true", help="rerun the CV of existing fits (implies --cv)")
     args = parser.parse_args()
-    main(args.task, args.models, args.ramp_steps, args.refit, args.data_dir, args.out_dir, args.cv)
+    main(
+        args.task,
+        args.models,
+        args.ramp_steps,
+        args.refit,
+        args.data_dir,
+        args.out_dir,
+        args.cv or args.redo_cv,
+        args.redo_cv,
+    )

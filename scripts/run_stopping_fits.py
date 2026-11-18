@@ -145,7 +145,8 @@ def main(variants, cv=False, cv_only=False):
                 log(
                     f"{variant} {task} CV: {c.subject_index.nunique()} subjects x {c.fold.nunique()} folds in "
                     f"{(time.time() - t0) / 60:.1f} min; {int(c.heldout_nll.isna().sum())} folds failed, "
-                    f"{int((~c.success.astype(bool)).sum())} did not converge"
+                    f"{int((~c.success.astype(bool)).sum())} did not converge, "
+                    f"{int(c.n_floored.sum())} of {int(c.n_heldout.sum())} held-out trials at the likelihood floor"
                 )
                 parts.append(c)
             cv_out = OUT_DIR / f"stopping_cv_{variant}.pkl"

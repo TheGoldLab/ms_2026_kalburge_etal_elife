@@ -1232,7 +1232,11 @@ def fit_stopping_model(
         ``n_trials``    : int, trials fit (the training trials with ``holdout``)
         ``n_params``    : int, number of free parameters (a profiled one excluded)
         ``heldout_nll`` : float, only with ``holdout``: negative log-likelihood
-                          of the held-out trials at the fitted parameters
+                          of the held-out trials at the fitted parameters, each
+                          trial's likelihood floored at CV_LIK_FLOOR
+        ``heldout_lik`` : array, only with ``holdout``: the held-out trials'
+                          unfloored likelihoods (in row order), for rescoring
+                          at another floor
         ``n_heldout``   : int, only with ``holdout``
         ``success``     : bool
         ``message``     : str
@@ -1325,11 +1329,9 @@ def fit_stopping_model(
     else:
         x0s = [x0]
 
-    def nll_of(p, idx=None):
-        """Negative log-likelihood of the training trials (all trials without ``holdout``), or of the trials in ``idx``."""
-        if idx is None:
-            idx = train
-        lik = _trial_likelihood(
+    def lik_of(p, idx):
+        """Per-trial likelihood of the trials in ``idx`` (unfloored)."""
+        return _trial_likelihood(
             x[idx],
             lens[idx],
             choice_pm[idx],
@@ -1344,7 +1346,10 @@ def fit_stopping_model(
             shape_idx=None if tc_idx is None else tc_idx[idx],
             pre_slope_anchor=pre_slope_anchor,
         )
-        return -np.sum(np.log(np.maximum(lik, _MIN_LIK)))
+
+    def nll_of(p, idx=None):
+        """Negative log-likelihood of the training trials (all trials without ``holdout``), or of the trials in ``idx``."""
+        return -np.sum(np.log(np.maximum(lik_of(p, train if idx is None else idx), _MIN_LIK)))
 
     def penalty_of(p):
         if lay.knee:
@@ -1485,7 +1490,9 @@ def fit_stopping_model(
     if profile is not None:
         extra["profile_in_limits"] = bool(fix_limits[0] <= theta_hat[i_fix] <= fix_limits[1])
     if test is not None:
-        extra["heldout_nll"] = float(nll_of(p, test))
+        heldout_lik = np.asarray(lik_of(p, test), float)
+        extra["heldout_lik"] = heldout_lik
+        extra["heldout_nll"] = _floored_nll(heldout_lik)
         extra["n_heldout"] = len(test)
     return {
         **extra,
@@ -1995,6 +2002,17 @@ def fit_stopping_models(data_table, max_workers=None, subject_kwargs=None, **kwa
 
 
 CV_FOLDS = 5
+# Floor on each held-out trial's likelihood when scoring cross-validation. A fold refit on fewer
+# trials can drive a block's bound to the deterministic limit (bound_cv at its lower limit, lapse and
+# anticipation near 0), and the model then gives some held-out trials exactly zero likelihood; at the
+# fitting floor (_MIN_LIK) each such trial would cost 691 log-likelihood units, more than the real
+# differences between models. At 1e-4 a floored trial costs 9.2 (a typical trial costs about 1.5).
+CV_LIK_FLOOR = 1e-4
+
+
+def _floored_nll(lik, lik_floor=CV_LIK_FLOOR):
+    """Negative log-likelihood of per-trial likelihoods, each floored at ``lik_floor``."""
+    return float(-np.sum(np.log(np.maximum(np.asarray(lik, float), lik_floor))))
 
 
 def get_cv_folds(data_table, n_folds=CV_FOLDS, group_col="condition"):
@@ -2033,7 +2051,9 @@ def _cv_one(args):
         "subject_index": subject,
         "fold": fold,
         "heldout_nll": fit["heldout_nll"],
+        "heldout_lik": fit["heldout_lik"],
         "n_heldout": fit["n_heldout"],
+        "n_floored": int(np.sum(fit["heldout_lik"] < CV_LIK_FLOOR)),
         "train_nll": fit["nll"],
         "train_objective": fit["objective"],
         "n_params": fit["n_params"],
@@ -2079,7 +2099,9 @@ def cross_validate_stopping_models(
 
     Returns
     -------
-    pd.DataFrame, one row per (subject, fold): ``heldout_nll``, ``n_heldout``,
+    pd.DataFrame, one row per (subject, fold): ``heldout_nll`` (floored at
+    CV_LIK_FLOOR), ``heldout_lik`` (array of unfloored per-trial likelihoods),
+    ``n_heldout``, ``n_floored`` (held-out trials below CV_LIK_FLOOR),
     ``train_nll``, ``train_objective``, ``n_params``, ``success``, ``error``.
     """
     subject_kwargs = subject_kwargs or {}
@@ -2105,7 +2127,20 @@ def cross_validate_stopping_models(
     return pd.DataFrame(results)
 
 
-def get_cv_nll(cv):
+def _fold_nll(cv, lik_floor):
+    """Per-fold held-out NLL, rescored from ``heldout_lik`` at ``lik_floor`` when the table has it."""
+    if "heldout_lik" not in cv:
+        if lik_floor != CV_LIK_FLOOR:
+            raise ValueError("This CV table has no heldout_lik column, so it cannot be rescored at another floor.")
+        return cv["heldout_nll"] if "heldout_nll" in cv else pd.Series(np.nan, index=cv.index)
+    return (
+        cv["heldout_lik"]
+        .map(lambda lik: _floored_nll(lik, lik_floor) if isinstance(lik, np.ndarray) else np.nan)
+        .astype(float)
+    )
+
+
+def get_cv_nll(cv, lik_floor=CV_LIK_FLOOR):
     """
     Cross-validated negative log-likelihood per subject (summed over folds).
 
@@ -2114,6 +2149,11 @@ def get_cv_nll(cv):
     cv : pd.DataFrame
         Output of cross_validate_stopping_models (optionally with a ``task``
         column, which is kept in the index).
+    lik_floor : float
+        Floor on each held-out trial's likelihood (default CV_LIK_FLOOR). A
+        table without ``heldout_lik`` (made before the floor was introduced)
+        can only be read at the default, and its ``heldout_nll`` was floored
+        at the fitting floor (1e-300), not at CV_LIK_FLOOR.
 
     Returns
     -------
@@ -2122,9 +2162,27 @@ def get_cv_nll(cv):
     whose optimizer reported non-convergence are kept (``success`` says which).
     """
     keys = ["task", "subject_index"] if "task" in cv else ["subject_index"]
-    nll = cv["heldout_nll"] if "heldout_nll" in cv else pd.Series(np.nan, index=cv.index)
-    g = cv.assign(_nll=nll).groupby(keys)["_nll"]
+    g = cv.assign(_nll=_fold_nll(cv, lik_floor)).groupby(keys)["_nll"]
     return g.sum(min_count=1).where(g.count() == g.size()).rename("cv_nll")
+
+
+def get_cv_n_floored(cv, lik_floor=CV_LIK_FLOOR):
+    """
+    Number of held-out trials per subject whose likelihood is below ``lik_floor`` (scored at the floor by get_cv_nll).
+
+    Parameters
+    ----------
+    cv : pd.DataFrame
+        Output of cross_validate_stopping_models (needs ``heldout_lik``).
+    lik_floor : float
+
+    Returns
+    -------
+    pd.Series of int indexed like get_cv_nll.
+    """
+    keys = ["task", "subject_index"] if "task" in cv else ["subject_index"]
+    n = cv["heldout_lik"].map(lambda lik: int(np.sum(lik < lik_floor)) if isinstance(lik, np.ndarray) else 0)
+    return cv.assign(_n=n).groupby(keys)["_n"].sum().rename("n_floored")
 
 
 def simulate_stopping_data_table(

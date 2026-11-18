@@ -172,17 +172,19 @@ def get_cv_step_nll(model_cv: dict) -> pd.DataFrame:
     Returns
     -------
     pd.DataFrame, one row per (subject_index, fold): ``heldout_nll``, ``lag`` (chosen),
-    ``success``. Ties in training NLL go to the smaller |lag|, then the earlier lag.
+    ``success``, and ``heldout_lik`` when the CV tables have it. Ties in training NLL go
+    to the smaller |lag|, then the earlier lag.
     """
     steps = pd.concat([c for name, c in model_cv.items() if name.startswith("step_lag")], ignore_index=True)
     steps = steps.assign(_order=steps["lag"].abs() * 10 + steps["lag"]).sort_values(
         ["subject_index", "fold", "train_nll", "_order"]
     )
     best = steps.groupby(["subject_index", "fold"], as_index=False).first()
-    return best[["subject_index", "fold", "lag", "heldout_nll", "success"]]
+    cols = ["subject_index", "fold", "lag", "heldout_nll", "success"]
+    return best[cols + (["heldout_lik"] if "heldout_lik" in best else [])]
 
 
-def get_cp_cv_comparison(model_cv: dict) -> pd.DataFrame:
+def get_cp_cv_comparison(model_cv: dict, lik_floor: float | None = None) -> pd.DataFrame:
     """
     Per-subject cross-validated NLL (summed over folds) of each model in the set.
 
@@ -191,20 +193,23 @@ def get_cp_cv_comparison(model_cv: dict) -> pd.DataFrame:
     model_cv : dict
         {name: CV table} as from load_cp_model_cv; ``step_lag<D>`` entries are combined into
         ``step`` by get_cv_step_nll.
+    lik_floor : float or None
+        Floor on each held-out trial's likelihood (None = pigeon.stopping.CV_LIK_FLOOR).
 
     Returns
     -------
     pd.DataFrame indexed by subject_index: ``cv_nll_<model>`` for none / step / ramp /
     collapse (those present); NaN where a fold's fit raised.
     """
-    from pigeon.stopping import get_cv_nll
+    from pigeon.stopping import CV_LIK_FLOOR, get_cv_nll
 
+    lik_floor = CV_LIK_FLOOR if lik_floor is None else lik_floor
     out = {}
     if any(name.startswith("step_lag") for name in model_cv):
-        out["cv_nll_step"] = get_cv_nll(get_cv_step_nll(model_cv))
+        out["cv_nll_step"] = get_cv_nll(get_cv_step_nll(model_cv), lik_floor)
     for name in ("none", "ramp", "collapse"):
         if name in model_cv:
-            out[f"cv_nll_{name}"] = get_cv_nll(model_cv[name].drop(columns="task", errors="ignore"))
+            out[f"cv_nll_{name}"] = get_cv_nll(model_cv[name].drop(columns="task", errors="ignore"), lik_floor)
     return pd.DataFrame(out)
 
 
