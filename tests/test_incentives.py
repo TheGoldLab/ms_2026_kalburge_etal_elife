@@ -11,7 +11,7 @@ well under a second.
 import numpy as np
 import pandas as pd
 
-from pigeon.incentives import get_reward_moments, get_reward_rate_dprime, score_rc_trials
+from pigeon.incentives import get_model_reward_moments, get_reward_moments, get_reward_rate_dprime, score_rc_trials
 
 PLAIN = {"coins_gained": 1, "coins_lost": 0, "steps_lost": 0}
 
@@ -93,3 +93,39 @@ def test_rc_scoring_uses_the_reward_at_the_last_shown_position():
     assert s["timeout"].tolist() == [False, False, False, True]
     fixed = score_rc_trials(sim, 0, ((3, 3), (3, 3)))
     assert fixed["coins"].tolist() == [3, 3, -3, 0]
+
+
+def _ideal_fit_row(**kw):
+    # A fit row with no bound variability, guesses, lapses, anticipations or sensory noise, a flat bound and NDT 1.
+    row = {
+        "bound_cv": 1e-6,
+        "guess_rate": 0.0,
+        "lapse_rate": 0.0,
+        "anticipation_rate": 0.0,
+        "sensory_std": 0.0,
+        "log_h_start": 0.0,
+        "knee": 4.0,
+        "late_slope": 0.0,
+        "ndt_p1": 1.0,
+        "ndt_p2": 0.0,
+        "ndt_p3": 0.0,
+    }
+    return pd.Series({**row, **kw})
+
+
+def test_model_moments_of_an_ideal_fit_match_the_ideal_participant():
+    # Deterministic walk toward the correct side: bound 0.25 reached at position 3, RT 5, 1 coin.
+    rule = {"coins_gained": 1, "coins_lost": 4, "steps_lost": 30}
+    m = get_model_reward_moments(_ideal_fit_row(), 0.1, 1e-9, [0.25], rule, num_trials=200, seed=0)
+    ideal = get_reward_moments(0.1, [0.25], 1e-9, [1.0], [rule], num_trials=10)[0]
+    np.testing.assert_allclose(m, ideal)
+    # With every choice a lapse (random side), half the trials are errors: -4 coins and 30 more steps.
+    m = get_model_reward_moments(_ideal_fit_row(lapse_rate=1.0), 0.1, 1e-9, [0.25], rule, num_trials=4000, seed=0)
+    np.testing.assert_allclose(m[0, :2], [0.5 * 1 - 0.5 * 4, 5 + 0.5 * 30], rtol=0.05)
+
+
+def test_model_moments_use_common_random_numbers_across_bounds():
+    # The same bound listed twice gives identical moments.
+    f = _ideal_fit_row(bound_cv=0.3, guess_rate=0.05, ndt_p1=0.6, ndt_p2=0.4)
+    m = get_model_reward_moments(f, 0.05, 0.15, [0.2, 0.4, 0.2], PLAIN, num_trials=2000, seed=3)
+    np.testing.assert_array_equal(m[0], m[2])
