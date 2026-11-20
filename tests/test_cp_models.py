@@ -17,6 +17,7 @@ from pigeon.cp_models import (
     get_bound_ratio_course,
     get_cp_block_params,
     get_cp_cv_comparison,
+    get_cp_cv_gains,
     get_cp_model_comparison,
     get_cp_model_file,
     get_cv_step_nll,
@@ -251,3 +252,30 @@ def test_cv_comparison_scores_step_at_the_ramp_lag():
     collapse = ramp.assign(lag=0)
     with pytest.raises(ValueError, match="different lags"):
         get_cp_cv_comparison({**model_cv, "ramp": ramp, "collapse": collapse})
+
+
+def test_cv_gains_step_at_lag0_and_terms_at_the_ramp_lag():
+    """Step gain is lag 0 vs none (no lag choice); ramp/collapse gains are vs the step at their own lag."""
+    rows = []
+    for subj in (1, 2):
+        for fold in (0, 1):
+            for lag, train, held in ((-1, 5.0, 9.0), (0, 8.0, 2.0), (1, 9.0, 3.0)):
+                rows.append(
+                    {
+                        "subject_index": subj,
+                        "fold": fold,
+                        "lag": lag,
+                        "train_nll": train,
+                        "heldout_nll": held,
+                        "success": True,
+                    }
+                )
+    cv = pd.DataFrame(rows)
+    model_cv = {f"step_lag{lag}": g for lag, g in cv.groupby("lag")}
+    none = cv[cv.lag == 0].assign(heldout_nll=5.0)
+    ramp = cv[cv.lag == 0].assign(lag=lambda d: d.subject_index.map({1: 0, 2: 1}), heldout_nll=1.0)
+    collapse = ramp.assign(heldout_nll=4.0)
+    gains = get_cp_cv_gains({**model_cv, "none": none, "ramp": ramp, "collapse": collapse})
+    assert gains.loc[1, "step"] == 6.0  # none 10 - lag0 4, though lag -1 wins on training NLL
+    assert gains.loc[1, "ramp"] == 2.0 and gains.loc[2, "ramp"] == 4.0  # step at lag 0 = 4, at lag 1 = 6
+    assert gains.loc[1, "collapse"] == -4.0 and gains.loc[2, "collapse"] == -2.0

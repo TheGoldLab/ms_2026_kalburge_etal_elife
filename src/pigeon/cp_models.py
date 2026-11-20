@@ -252,6 +252,40 @@ def get_cp_cv_comparison(model_cv: dict, lik_floor: float | None = None) -> pd.D
     return pd.DataFrame(out)
 
 
+def get_cp_cv_gains(model_cv: dict, lik_floor: float | None = None) -> pd.DataFrame:
+    """
+    Per-subject held-out log-likelihood gain of each term, as reported in the text and figure supplements.
+
+    step: the step fixed at the change-point (``step_lag0``) versus no step (``none``); a fixed
+    lag, so no lag choice is credited. ramp, collapse: versus the step at the same full-data
+    lag (see get_cv_step_nll_at_lag).
+
+    Parameters
+    ----------
+    model_cv : dict
+        {name: CV table} as from load_cp_model_cv (needs ``none``, ``step_lag<D>``, ``ramp``, ``collapse``).
+    lik_floor : float or None
+        Floor on each held-out trial's likelihood (None = pigeon.stopping.CV_LIK_FLOOR).
+
+    Returns
+    -------
+    pd.DataFrame indexed by subject_index with columns step, ramp, collapse
+    (held-out log-likelihood gain summed over folds; > 0 favors the term).
+    """
+    from pigeon.stopping import CV_LIK_FLOOR, get_cv_nll
+
+    lik_floor = CV_LIK_FLOOR if lik_floor is None else lik_floor
+    comp = get_cp_cv_comparison(model_cv, lik_floor)
+    step_lag0 = get_cv_nll(model_cv["step_lag0"].drop(columns="task", errors="ignore"), lik_floor)
+    return pd.DataFrame(
+        {
+            "step": comp["cv_nll_none"] - step_lag0,
+            "ramp": comp["cv_nll_step_at_lag"] - comp["cv_nll_ramp"],
+            "collapse": comp["cv_nll_step_at_lag"] - comp["cv_nll_collapse"],
+        }
+    )
+
+
 def get_best_step_fits(model_fits: dict, comparison: pd.DataFrame | None = None) -> pd.DataFrame:
     """
     The step model's fit rows at each subject's best lag.
