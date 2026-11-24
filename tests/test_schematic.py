@@ -45,3 +45,21 @@ def test_draw_panels_run():
     sc.draw_cp_models(axes[1])
     sc.draw_other_commits(axes[2, :3])
     plt.close(fig)
+
+
+def test_task_schematic_draws_every_frame():
+    """One pigeon and two seed piles per frame; the pigeon faces its last step's direction."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots()
+    sc.draw_task_schematic(ax, positions=(0.0, 0.2, 0.1), time_label="Time (steps)")
+    images = ax.get_images()
+    assert len(images) == 3 * 3
+    pigeons = [im for im in images if im.get_zorder() == 3]
+    # Frame 2 stepped right (flipped image), frame 3 stepped left (original, left-facing image).
+    assert (pigeons[1].get_array()[:, ::-1] == pigeons[2].get_array()).all()
+    assert any(t.get_text() == "Time (steps)" for t in ax.texts)
+    plt.close(fig)

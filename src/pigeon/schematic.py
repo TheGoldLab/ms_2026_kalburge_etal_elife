@@ -1,6 +1,10 @@
-"""Schematic panels of the stopping model, drawn with the model's own time-course code.
+"""Schematic panels: the task (Figure 1) and the stopping model, drawn with the model's own time-course code.
 
-These panels illustrate the trial-level stopping model (``pigeon.stopping``) at the top of two figures:
+- Figure 1 (the pigeon task): ``draw_task_schematic`` stacks a few frames of one trial, offset diagonally along a
+  time arrow, using the task's own pigeon and seed-pile images (``task/OL-MX-PD/Resources``). The pigeon positions
+  (``TASK_POSITIONS``) are illustrative.
+
+The remaining panels illustrate the trial-level stopping model (``pigeon.stopping``) at the top of two figures:
 
 - Figure 3 (panels A-E, the main model): ``draw_bound_anatomy`` (bound over a trial:
   starting level, pivot bound at the knee, late slope, trial-to-trial spread), ``draw_one_trial`` (true vs. perceived
@@ -17,11 +21,13 @@ Example trials are found by a seeded search (``find_example_trial``) for a path 
 requested kind, so the panels are reproducible.
 """
 
+import matplotlib.image as mpimg
 import numpy as np
 import pandas as pd
 import scipy.stats
 
-from pigeon.plotting import FS_INSET, GUESS_COLOR, MODEL_COLOR
+from pigeon.path_defaults import PROJECT_ROOT
+from pigeon.plotting import FS, FS_INSET, GUESS_COLOR, MODEL_COLOR
 from pigeon.stopping import _pre_cp_offsets, bound_time_course
 
 SCHEMATIC_FIT = pd.Series({"bound_scale": 0.15, "log_h_start": 0.7, "knee": 5.0, "late_slope": -0.015})
@@ -35,6 +41,14 @@ STEPS = np.arange(N_STEPS)
 LAPSE_COLOR = "0.3"
 FIXED_COLOR = "0.6"
 TITLE_KW = {"fontsize": FS_INSET + 1, "pad": 4}
+
+# Figure 1 (task schematic). Lengths are in units of the path's half-width (center to seed pile).
+TASK_RESOURCES = PROJECT_ROOT / "task" / "OL-MX-PD" / "Resources"
+TASK_POSITIONS = (0.0, 0.18, 0.05, 0.30, 0.50)  # pigeon position on each frame, matching the original drawing
+FRAME_SHIFT = (0.33, -0.47)  # offset of each frame from the one before (right, down)
+PIGEON_HEIGHT = 0.30
+SEEDS_HEIGHT = 0.30
+MARK_HEIGHT = 0.43  # height of the vertical bars marking the path and pigeon midpoints
 
 
 def get_schematic_bound(post=1.0, cp=None, ramp=0.0, extra=0.0, level=1.0):
@@ -177,6 +191,77 @@ def _annotate(ax, text, xy, xytext, **kwargs):
         arrowprops={"arrowstyle": "-", "lw": 0.6, "color": color, "relpos": relpos, "shrinkB": 0},
         **kwargs,
     )
+
+
+def draw_task_schematic(ax, positions=TASK_POSITIONS, time_label="Time (steps)"):
+    """
+    Figure 1: frames of one pigeon-task trial, stacked diagonally along a time arrow.
+
+    Each frame shows the path between the two seed piles, the pigeon, and two vertical bars: the midpoint of the
+    path (dotted) and the midpoint of the pigeon (solid), as on the task screen. The pigeon faces the direction
+    of its last step (left on the first frame, as in the task image).
+
+    Parameters
+    ----------
+    ax : matplotlib.axes.Axes
+        Axes to draw in; its aspect is set to equal and its frame is turned off.
+    positions : sequence of float
+        Pigeon position on each frame, relative to the path's midpoint, in units of the path's half-width.
+    time_label : str
+        Label along the time arrow.
+
+    Returns
+    -------
+    None
+    """
+    pigeon = mpimg.imread(TASK_RESOURCES / "pigeon.png")
+    seeds = mpimg.imread(TASK_RESOURCES / "seeds.png")
+    pigeon_width = PIGEON_HEIGHT * pigeon.shape[1] / pigeon.shape[0]
+    seeds_width = SEEDS_HEIGHT * seeds.shape[1] / seeds.shape[0]
+    dx, dy = FRAME_SHIFT
+    for k, pos in enumerate(positions):
+        cx, y = k * dx, k * dy
+        ax.plot([cx - 1, cx + 1], [y, y], color="k", lw=1.0, solid_capstyle="butt", zorder=1)
+        ax.plot([cx, cx], [y, y + MARK_HEIGHT], color="k", lw=1.0, ls=(0, (2, 2)), zorder=1)
+        ax.plot([cx + pos, cx + pos], [y, y + MARK_HEIGHT], color="k", lw=1.0, zorder=1)
+        for side in (-1, 1):
+            # Seed piles sit on the ends of the path, slightly overlapping it as on the task screen.
+            sx = cx + side * (1 - seeds_width / 4)
+            extent = (sx - seeds_width / 2, sx + seeds_width / 2, y - 0.03, y - 0.03 + SEEDS_HEIGHT)
+            ax.imshow(seeds, extent=extent, interpolation="antialiased", zorder=2)
+        facing_right = k > 0 and pos > positions[k - 1]
+        image = pigeon[:, ::-1] if facing_right else pigeon
+        extent = (cx + pos - pigeon_width / 2, cx + pos + pigeon_width / 2, y, y + PIGEON_HEIGHT)
+        ax.imshow(image, extent=extent, interpolation="antialiased", zorder=3)
+
+    # Time arrow, parallel to the stacking direction, to the left of the frames.
+    n = len(positions)
+    start = np.array([-1.55, -0.55])
+    end = start + (n - 2) * np.array(FRAME_SHIFT) * 1.15
+    ax.annotate(
+        "",
+        xy=tuple(end),
+        xytext=tuple(start),
+        arrowprops={"arrowstyle": "-|>", "lw": 1.2, "color": "k", "mutation_scale": 14, "shrinkA": 0, "shrinkB": 0},
+        annotation_clip=False,
+    )
+    angle = np.degrees(np.arctan2(dy, dx))
+    mid = (start + end) / 2
+    normal = np.array([-dy, dx]) / np.hypot(dx, dy)  # points up and to the right of the arrow
+    ax.text(
+        *(mid + 0.12 * normal),
+        time_label,
+        rotation=angle,
+        rotation_mode="anchor",
+        ha="center",
+        va="bottom",
+        fontsize=FS,
+    )
+
+    ax.set_xlim(-1.75, (n - 1) * dx + 1 + seeds_width / 2 + 0.02)
+    ax.set_ylim((n - 1) * dy - 0.08, MARK_HEIGHT + 0.05)
+    ax.set_aspect("equal")
+    ax.axis("off")
 
 
 def draw_bound_anatomy(ax):
