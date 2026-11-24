@@ -31,7 +31,7 @@ CONDITION_LABELS = {1: "No penalty", 2: "Coin penalty", 3: "Step penalty"}
 
 # Figure color roles: data (raw values, per-subject summaries and data medians) are black, with dense
 # per-subject lines or points in light gray; the fitted stopping model is blue; optimal / normative
-# benchmarks (ideal observer, reward-rate curves and their peaks, near-optimal contours) are red.
+# benchmarks (ideal observer, reward-rate curves and their peaks, near-rational contours) are red.
 DATA_COLOR = "k"
 MODEL_COLOR = "tab:blue"
 OPTIMAL_COLOR = "tab:red"
