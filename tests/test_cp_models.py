@@ -1,4 +1,4 @@
-"""Tests for pigeon.cp_models: loading and summarizing the change-point model set (Figures 6 and 7).
+"""Tests for pigeon.cp_models: loading and summarizing the change-point model set (Figures 5 and 6).
 
 Each test builds small hand-made fit tables (two subjects, blocks B1-B4) whose answers are known
 by construction, and checks the summaries the figures use: the best step lag and its likelihood,

@@ -1,4 +1,4 @@
-"""Profile likelihoods of the change-point model set's parameters of interest (Figures 6 and 7), per subject.
+"""Profile likelihoods of the change-point model set's parameters of interest (Figures 5 and 6), per subject.
 
 For each subject with a change-point model-set fit (run_stopping_fits_cp_models.py) and each
 change block (B3, B4), sweeps one parameter of interest outward from its fitted value in both

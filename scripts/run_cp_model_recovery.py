@@ -1,4 +1,4 @@
-"""Model recovery for the change-point model set (Figures 6 and 7): can the fits tell none, step, ramp and collapse apart?
+"""Model recovery for the change-point model set (Figures 5 and 6): can the fits tell none, step, ramp and collapse apart?
 
 For each generating model (none, step, ramp, collapse) and each subject, simulates a data set
 from that subject's own fit of the model (run_stopping_fits_cp_models.py; step = the best-lag

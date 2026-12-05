@@ -48,7 +48,7 @@ run 2 guess_share_main uv run python scripts/add_guess_share.py
 run 3 fits_alternatives uv run python scripts/run_stopping_fits.py $STOPPING_ALTERNATIVES mx_by_snr no_penalty
 run 3 guess_share_all uv run python scripts/add_guess_share.py
 
-# 4: cross-validation of main and every alternative in Figure03S01.
+# 4: cross-validation of main and every alternative in Figure02S01.
 # shellcheck disable=SC2086
 run 4 cv_stopping uv run python scripts/run_stopping_fits.py --cv-only $CV_MODELS
 

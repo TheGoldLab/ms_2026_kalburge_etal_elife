@@ -1,4 +1,4 @@
-"""Ideal observer around each subject's reward switch (RC, Figure 6), per subject and change block.
+"""Ideal observer around each subject's reward switch (RC, Figure 5), per subject and change block.
 
 The RC counterpart of run_cp_ideal_observer.py. For each subject and change block (B3 LowHigh:
 +1 / -1 coin, then +3 / -3; B4 HighLow: the reverse; step mean 0.01, SD 0.05 throughout), at the

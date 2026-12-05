@@ -1,16 +1,16 @@
-"""Schematic panels: the task (Figure 1) and the stopping model, drawn with the model's own time-course code.
+"""Schematic panels: the task (Figure 1A) and the stopping model, drawn with the model's own time-course code.
 
-- Figure 1 (the pigeon task): ``draw_task_schematic`` stacks a few frames of one trial, offset diagonally along a
+- Figure 1A (the pigeon task): ``draw_task_schematic`` stacks a few frames of one trial, offset diagonally along a
   time arrow, using the task's own pigeon and seed-pile images (``task/OL-MX-PD/Resources``). The pigeon positions
   (``TASK_POSITIONS``) are illustrative.
 
 The remaining panels illustrate the trial-level stopping model (``pigeon.stopping``) at the top of two figures:
 
-- Figure 3 (panels A-E, the main model): ``draw_bound_anatomy`` (bound over a trial:
+- Figure 2 (panels A-E, the main model): ``draw_bound_anatomy`` (bound over a trial:
   starting level, pivot bound at the knee, late slope, trial-to-trial spread), ``draw_one_trial`` (true vs. perceived
   path, commit at the first perceived crossing, key press NDT steps later), and ``draw_other_commits`` (pure
   guess, early guess, lapse).
-- Figure 6 Supplement 1 (the change-point model set): ``draw_cp_models`` (level only; step at switch + D; step +
+- Figure 5 Supplement 1 (the change-point model set): ``draw_cp_models`` (level only; step at switch + D; step +
   ramp; step + late collapse), each against the matched fixed block's bound.
 
 The bound comes from ``bound_time_course`` and the ramp from ``_pre_cp_offsets``, so the drawings follow the
@@ -42,7 +42,7 @@ LAPSE_COLOR = "0.3"
 FIXED_COLOR = "0.6"
 TITLE_KW = {"fontsize": FS_INSET + 1, "pad": 4}
 
-# Figure 1 (task schematic). Lengths are in units of the path's half-width (center to seed pile).
+# Figure 1A (task schematic). Lengths are in units of the path's half-width (center to seed pile).
 TASK_RESOURCES = PROJECT_ROOT / "task" / "OL-MX-PD" / "Resources"
 TASK_POSITIONS = (0.0, 0.18, 0.05, 0.30, 0.50)  # pigeon position on each frame, matching the original drawing
 FRAME_SHIFT = (0.33, -0.47)  # offset of each frame from the one before (right, down)
@@ -193,9 +193,9 @@ def _annotate(ax, text, xy, xytext, **kwargs):
     )
 
 
-def draw_task_schematic(ax, positions=TASK_POSITIONS, time_label="Time (steps)"):
+def draw_task_schematic(ax, positions=TASK_POSITIONS, time_label="Time (steps)", frame_shift=FRAME_SHIFT):
     """
-    Figure 1: frames of one pigeon-task trial, stacked diagonally along a time arrow.
+    Figure 1A: frames of one pigeon-task trial, stacked diagonally along a time arrow.
 
     Each frame shows the path between the two seed piles, the pigeon, and two vertical bars: the midpoint of the
     path (dotted) and the midpoint of the pigeon (solid), as on the task screen. The pigeon faces the direction
@@ -209,6 +209,9 @@ def draw_task_schematic(ax, positions=TASK_POSITIONS, time_label="Time (steps)")
         Pigeon position on each frame, relative to the path's midpoint, in units of the path's half-width.
     time_label : str
         Label along the time arrow.
+    frame_shift : tuple of float
+        Offset (right, down) of each frame from the one before, in units of the path's half-width. A larger
+        downward shift spreads the frames out vertically.
 
     Returns
     -------
@@ -218,7 +221,7 @@ def draw_task_schematic(ax, positions=TASK_POSITIONS, time_label="Time (steps)")
     seeds = mpimg.imread(TASK_RESOURCES / "seeds.png")
     pigeon_width = PIGEON_HEIGHT * pigeon.shape[1] / pigeon.shape[0]
     seeds_width = SEEDS_HEIGHT * seeds.shape[1] / seeds.shape[0]
-    dx, dy = FRAME_SHIFT
+    dx, dy = frame_shift
     for k, pos in enumerate(positions):
         cx, y = k * dx, k * dy
         ax.plot([cx - 1, cx + 1], [y, y], color="k", lw=1.0, solid_capstyle="butt", zorder=1)
@@ -237,7 +240,7 @@ def draw_task_schematic(ax, positions=TASK_POSITIONS, time_label="Time (steps)")
     # Time arrow, parallel to the stacking direction, to the left of the frames.
     n = len(positions)
     start = np.array([-1.55, -0.55])
-    end = start + (n - 2) * np.array(FRAME_SHIFT) * 1.15
+    end = start + (n - 2) * np.array(frame_shift) * 1.15
     ax.annotate(
         "",
         xy=tuple(end),

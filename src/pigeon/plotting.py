@@ -37,8 +37,8 @@ MODEL_COLOR = "tab:blue"
 OPTIMAL_COLOR = "tab:red"
 
 # Marker styles, as keyword arguments for ``ax.plot`` (``ax.scatter`` takes ``SUBJECT_SCATTER``).
-# Per-subject points are white with a black edge; single trials (many overlapping points, Figs 3B
-# and 3S4) are smaller open circles; fits excluded at a fit limit are gray crosses. Points beyond
+# Per-subject points are white with a black edge; single trials (many overlapping points, Fig
+# 2S4) are smaller open circles; fits excluded at a fit limit are gray crosses. Points beyond
 # the axis are drawn at the edge as triangles pointing off-scale: ``{**SUBJECT_MARKER, "marker": ">"}``
 # (or '<', '^', 'v').
 MARKER_SIZE = 5  # per-subject points (pt)
@@ -46,7 +46,7 @@ SUBJECT_MARKER = {"marker": "o", "ms": MARKER_SIZE, "mfc": "w", "mec": DATA_COLO
 SUBJECT_SCATTER = {"s": MARKER_SIZE**2, "facecolor": "w", "edgecolor": DATA_COLOR, "linewidths": 0.8}
 TRIAL_MARKER = {"marker": "o", "ms": 3, "mfc": "none", "mec": DATA_COLOR, "mew": 0.5, "ls": "none"}
 EXCLUDED_MARKER = {"marker": "x", "ms": MARKER_SIZE, "color": "0.55", "mew": 1.0, "ls": "none"}
-# The participants' median (Figs 4-6): a large black circle with a white edge, over the subject points.
+# The participants' median (Figs 3-5): a large black circle with a white edge, over the subject points.
 MEDIAN_MARKER = {"marker": "o", "ms": 12, "color": DATA_COLOR, "mec": "w", "mew": 2, "ls": "none"}
 # A median (marker or line) that is tested against a null is black when it differs from it (p < 0.05)
 # and gray otherwise: ``median_color(p)``.
@@ -72,14 +72,14 @@ def median_color(p: float, alpha: float = 0.05) -> str:
     return DATA_COLOR if p < alpha else NS_COLOR
 
 
-# Commit sources in the model (Figs 3H and 3S3C): guesses orange, lapses (random choices) dark gray.
-# In Fig 3H lapses are white hatching over each source's bar (the lapse share of that source); in
-# Fig 3S3C, where lapse is a category of its own, they are solid ``LAPSE_BAR['color']``.
+# Commit sources in the model (Figs 2H and 2S3D): guesses orange, lapses (random choices) dark gray.
+# In Fig 2H lapses are white hatching over each source's bar (the lapse share of that source); in
+# Fig 2S3D, where lapse is a category of its own, they are solid ``LAPSE_BAR['color']``.
 GUESS_COLOR = "tab:orange"
 LAPSE_BAR = {"color": "0.3", "edgecolor": "w", "hatch": "////"}
 
 # Row labels for figures with one row per task variant (OL = blocked SNR,
-# MX = mixed SNR), e.g. Figure05_mixedVsBlockedSNR.
+# MX = mixed SNR), e.g. Figure04_mixedVsBlockedSNR.
 TASK_ROW_LABELS = {"OL": "Blocked SNR", "MX": "Mixed SNR"}
 
 
@@ -175,7 +175,7 @@ def add_panel_label(ax, label, dx=-0.15, dy=1.08):
         Position in axes-fraction coordinates (`ax.transAxes`: (0, 0) = lower-left,
         (1, 1) = upper-right of the axes). Defaults place the label just outside
         the upper-left corner; negative dx / dy > 1 are expected. See
-        Figure03_boundSummary.ipynb for an example of rescaling dx for a
+        Figure02_boundSummary.ipynb for an example of rescaling dx for a
         narrower-than-usual panel.
     """
     ax.text(

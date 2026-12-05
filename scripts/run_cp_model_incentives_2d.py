@@ -1,4 +1,4 @@
-"""Fast 2D reward-rate grid over the step model's pre- and post-switch levels (Figures 6 and 7 heatmaps), per subject.
+"""Fast 2D reward-rate grid over the step model's pre- and post-switch levels (Figures 5 and 6 heatmaps), per subject.
 
 Companion to run_cp_model_incentives.py, which gives two 1D slices through each subject's reward-rate surface (level:
 pre-switch level varied, post level at its fit; step: post level varied, pre level at its fit). This script evaluates

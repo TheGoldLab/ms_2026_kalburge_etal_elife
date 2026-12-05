@@ -1,5 +1,5 @@
 """
-Reward-rate incentives: how well a participant could tell a bound policy from the best one (Figure 8).
+Reward-rate incentives: how well a participant could tell a bound policy from the best one (Figure 7).
 
 Question
 --------
@@ -23,7 +23,7 @@ with no choice and no coins. A correct choice earns ``coins_gained``; an error l
 task, ``switch_position``), a response shown at or after the switch earns the rule's
 post-switch coins instead; RT is then the whole cost of a trial, as in the task (its
 steps_count grows by RT + steps_lost per trial). The bound walls of the task
-(+/-0.75 in the online task) are ignored, as in Figures 4 and 5.
+(+/-0.75 in the online task) are ignored, as in Figures 3 and 4.
 
 Every policy is applied to the same simulated walks, so differences between policies
 are much more precise than each policy's reward rate on its own. The result is, per
@@ -47,7 +47,7 @@ each played for one block,
 
 so the better policy comes out ahead in a fraction Phi(d') of such comparisons.
 d' grows with the square root of experience, so 1 / d'^2 is the number of blocks of
-each policy needed to reach d' = 1 (Figure 8's color scale).
+each policy needed to reach d' = 1 (Figure 7's color scale).
 
 RC task scoring (``score_rc_trials``)
 -------------------------------------

@@ -2,7 +2,7 @@
 
 Used only for the RC task design: its cp_pivot_pair fits of the MXSC cohort feed
 run_rc_power.py (Design_rcTask). (It also ran the earlier matched-block analysis of the
-change-point tasks, removed 2026-11-09; Figures 6 and 7 use run_stopping_fits_cp_models.py.)
+change-point tasks, removed 2026-11-09; Figures 5 and 6 use run_stopping_fits_cp_models.py.)
 
 Writes data/processed/stopping_fits_cp_<variant>.pkl (one row per subject x
 block); with ``--task RC``, stopping_fits_rc_<variant>.pkl

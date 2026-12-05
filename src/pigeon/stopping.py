@@ -5,8 +5,8 @@ plus guesses, anticipations, and choice lapses.
 Fits *when* a subject commits and *which* side they choose from the pigeon's
 full on-screen path on every trial, instead of inferring one bound per trial
 and filtering out the trials that don't fit (DT cutoffs). The model of
-Figures 2S1-5 and 8, and the base of the change-point model set (Figures 6
-and 7); fits are made by the scripts in scripts/ (see the README).
+Figure 2 and its supplements and Figure 7, and the base of the change-point
+model set (Figures 5 and 6); fits are made by the scripts in scripts/ (see the README).
 
 Generative model (per trial)
 ----------------------------
@@ -69,8 +69,9 @@ position is shown for 200 ms (``UPDATE_INTERVAL`` in the task code).
    ``RT = k + NDT + 1`` (the ``DT = RT - NDT - 1`` convention of
    ``get_bounds``). Default support NDT in {1, 2, 3}: 200-400 / 400-600 /
    600-800 ms from the commit position appearing to the key press. Three-step
-   delays are rare in the fits but improved them over {1, 2} (Figure03S01,
-   2026-11-17), and the descriptive NDT of ``get_bounds`` already allows 1-3.
+   delays are rare in the fits and neither improve nor worsen held-out prediction
+   over {1, 2} (Figure02S01 and Methods); they are kept as a small slow tail, as
+   the descriptive NDT of ``get_bounds`` already allows 1-3.
 
 Likelihood
 ----------
@@ -118,7 +119,7 @@ local minimum; the best is kept. By default ``bound_scale``,
 ``bound_cv``, ``guess_rate``, ``lapse_rate``, ``anticipation_rate`` (and any
 ``post_params``) are per group, and the bound's time-course shape,
 ``sensory_std`` and the NDT probabilities are shared by the subject's groups
-(the split chosen by model comparison, Figure03S01); ``shared_params`` and
+(the split chosen by model comparison, Figure02S01); ``shared_params`` and
 ``time_course`` change that. A penalty on adjacent differences of ``log h``
 (``smooth_penalty``; Gaussian prior SD ``1/sqrt(2 * smooth_penalty)`` on each
 log change, 0.5 by default) keeps the time course near flat unless the data
@@ -412,8 +413,8 @@ def get_pivot_edge_fit(fits, edge_max=PIVOT_EDGE_MAX, rtol=0.02, max_guess_share
     fit: the subject waited for the evidence, and the screen edge cut the bound off
     (responses often come when the pigeon reaches the edge); its pivot bound is a
     censored value. Figures draw edge fits at the panel edge and leave them out of
-    statistics (with counts reported). One rule for Figures 3-5 and 8's penalty
-    blocks; the change-point figures (6, 7, 8D-E) exclude no fits.
+    statistics (with counts reported). One rule for Figures 2-4 and 7A-C (penalty
+    blocks); the change-point figures (5, 6, 7D-G) exclude no fits.
 
     Parameters
     ----------
@@ -1112,12 +1113,12 @@ def fit_stopping_model(
         only for groups with change-point trials (others report NaN).
     time_course : {'flat', 'shared', 'per_group'}
         Bound time course across steps (see module docstring). Default
-        'shared': one shape per subject (Figure03S01: per-block shapes fit
+        'shared': one shape per subject (Figure02S01: per-block shapes fit
         worse by AIC).
     shared_params : sequence of str
         Subset of GROUP_PARAMS with one value shared by all groups. Default
         none: bound scale and CV, guess, lapse and anticipation rates are all
-        per group (Figure03S01: sharing the three rates fits much worse).
+        per group (Figure02S01: sharing the three rates fits much worse).
         Sensory noise and NDT are always shared.
     knots : sequence of int
         Steps at which log h is free (the first is fixed at 0).
@@ -1156,7 +1157,7 @@ def fit_stopping_model(
         'flat' (constant guess rate).
     time_course_form : {'knee', 'knots'}
         Form of the bound time course (default 'knee', chosen by model
-        comparison, Figure03S01). 'knots': ``log h`` piecewise linear
+        comparison, Figure02S01). 'knots': ``log h`` piecewise linear
         through ``knots``, 0 at ``anchor``. 'knee': linear from
         ``log_h_start`` at step 1 to 0 at a free knee step (``knee``, 1.5-15,
         continuous), then ``late_slope`` per step; ``bound_scale`` is then the

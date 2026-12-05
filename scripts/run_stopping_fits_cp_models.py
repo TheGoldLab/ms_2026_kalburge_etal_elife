@@ -1,4 +1,4 @@
-"""Fit the change-point model set (Figures 6 and 7) to the MXSC (SNR change) or RC (reward change) cohort.
+"""Fit the change-point model set (Figures 5 and 6) to the MXSC (SNR change) or RC (reward change) cohort.
 
 Every subject with all four blocks is fit jointly over them (blocks 1/2 fixed,
 3/4 change; see run_stopping_fits_cp.py). The core model is the same in every

@@ -1,4 +1,4 @@
-"""Ideal observer around each subject's SNR switch (MXSC, Figure 7), per subject and change block.
+"""Ideal observer around each subject's SNR switch (MXSC, Figure 6), per subject and change block.
 
 For each subject and change-point block (B3 LowHigh, step mean 0.01 then 0.03; B4 HighLow, the
 reverse; SD 0.05), at the subject's own switch step, pigeon.ideal_observer.get_best_switch_bounds

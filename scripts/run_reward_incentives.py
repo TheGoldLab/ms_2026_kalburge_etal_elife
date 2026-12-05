@@ -1,4 +1,4 @@
-"""Reward-rate moments of bound policies for an ideal participant (Figure 8).
+"""Reward-rate moments of bound policies for an ideal participant (Figure 7).
 
 Simulates, with pigeon.incentives.get_reward_moments (no sensory noise, bound
 variability, guesses or lapses), the per-trial coin and step moments that give
@@ -14,8 +14,8 @@ best policy's:
 - change_point: the change blocks of the reward-change (RC: +1/-1 -> +3/-3 or
   the reverse, 15 steps per error) and SNR-change (MXSC: step mean 0.01 -> 0.03
   or the reverse, +/-1 coin) tasks (step SD 0.05, 1000-step blocks), at every
-  switch step a participant had. The policies are the step model's (Figures 6
-  and 7) for an ideal participant: a flat bound before the switch and another
+  switch step a participant had. The policies are the step model's (Figures 5
+  and 6) for an ideal participant: a flat bound before the switch and another
   from position cp + lag on. The pre-switch bound is ``level`` x the best flat
   bound of the matched fixed block (B1 for B3, B2 for B4; also simulated here),
   the post-switch bound is ``step`` x the pre-switch bound, for every level in
@@ -56,7 +56,7 @@ MAX_STEPS = 50
 # Online task (cohorts 1 and 2)
 STEP_STD = 0.15
 SNR_MEANS = {"low": 0.05, "high": 0.15}
-BOUNDS = np.round(np.arange(0.01, 0.82, 0.01), 2)  # to Figure 8's axis edge
+BOUNDS = np.round(np.arange(0.01, 0.82, 0.01), 2)  # to Figure 7's axis edge
 PENALTY_RULES = [BLOCK_DEFAULTS[b] for b in (1, 2, 3)]
 NUM_TRIALS = 500_000
 

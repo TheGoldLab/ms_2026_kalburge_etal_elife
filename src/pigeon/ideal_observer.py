@@ -52,7 +52,7 @@ after t steps ending at x is
 so it depends on (x, t), and the optimal policy is a bound that may change with t.
 The predictive density of the next step mixes fixed Gaussian kernels N(+/- mu_k, sigma)
 with these weights, so E[V_{t+1}(x') | x, t] needs only one product per signed mean.
-Costs are those of Figure05S03's simulation: rho per waited step (the opportunity cost
+Costs are those of Figure04S03's simulation: rho per waited step (the opportunity cost
 of time; no other cost per step), ``start_cost`` steps per trial (the trial start plus
 the mean non-decision time), ``error_cost`` more after an error; a trial still running
 at ``max_steps`` ends with a forced response (the likelier side). ``evaluate_bound``
@@ -62,7 +62,7 @@ optimal policy can be compared exactly with, e.g., the best flat bound
 
 Known step-mean schedules (``get_optimal_bounds_schedule``)
 -----------------------------------------------------------
-For MXSC's SNR switches (Figure 7) the step mean changes at a known step (the countdown bar
+For MXSC's SNR switches (Figure 6) the step mean changes at a known step (the countdown bar
 shows it) while the direction stays, so the log posterior odds L_t = sum_k 2 mu_k s_k / sigma^2
 weights each step by its own mean and the position is no longer sufficient. The program runs
 on L instead (rules as in get_optimal_bounds; MXSC's are +1 / -1 coin, 1 start step, no error
@@ -72,7 +72,7 @@ the same schedule.
 
 RC reward switches with a non-decision time (``get_best_rc_switch_bounds``)
 --------------------------------------------------------------------------
-For Figure 6, a decision at position k pays the post-switch reward when k + NDT >= switch_step
+For Figure 5, a decision at position k pays the post-switch reward when k + NDT >= switch_step
 (the key press lands after the switch). ``get_rc_reward_schedule`` turns that rule, with the
 subject's NDT distribution, into an expected (gain, loss) per decision step, which the dynamic
 program takes in place of a single switch step (the observer is risk-neutral). As for SNR
@@ -372,7 +372,7 @@ def get_rc_policy_outcomes(
     }
 
 
-# Mixtures of step means (zero-SNR trials allowed); defaults are Figure05S03's task.
+# Mixtures of step means (zero-SNR trials allowed); defaults are Figure04S03's task.
 MIX_STEP_STD = 0.15
 MIX_MAX_STEPS = 300
 MIX_X_HALF_WIDTH, MIX_DX = 4.0, 0.01

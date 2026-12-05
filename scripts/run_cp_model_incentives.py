@@ -1,4 +1,4 @@
-"""Reward-rate incentives for the step model's two change-block parameters (Figures 6 and 7), per subject.
+"""Reward-rate incentives for the step model's two change-block parameters (Figures 5 and 6), per subject.
 
 For each subject and change block (B3, B4), simulates the subject's own step-model fit
 (pigeon.cp_models.get_best_step_fits: the change-point model set's step model at the

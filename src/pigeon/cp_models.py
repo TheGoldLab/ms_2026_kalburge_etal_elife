@@ -1,5 +1,5 @@
 """
-Load and summarize the change-point model set (Figures 6 and 7) and its ideal-observer reference.
+Load and summarize the change-point model set (Figures 5 and 6) and its ideal-observer reference.
 
 The model set is fit by scripts/run_stopping_fits_cp_models.py, one file per model,
 data/processed/stopping_fits_<cp|rc>_models_<name>.pkl (``cp`` = MXSC, SNR change; ``rc`` =

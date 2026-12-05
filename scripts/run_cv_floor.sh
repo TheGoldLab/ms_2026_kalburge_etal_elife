@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Rerun the cross-validation made before the held-out likelihood floor (pigeon.stopping.CV_LIK_FLOOR,
-# 2026-11-18): the stopping-model CV (Figure03S01) and the RC change-point model CV. The fits are
+# 2026-11-18): the stopping-model CV (Figure02S01) and the RC change-point model CV. The fits are
 # loaded, not refit. The new CV tables keep each held-out trial's likelihood (``heldout_lik``), so
 # other floors can be checked later without refitting. The MXSC change-point CV ran with the floor
 # already (run_overnight_ndt3.sh step 5 started after the change), so it is not rerun here.

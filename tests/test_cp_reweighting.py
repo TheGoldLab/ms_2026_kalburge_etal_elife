@@ -1,4 +1,4 @@
-"""Tests for pigeon.cp_reweighting and simulate_stopping_trials' ``post_gain`` (Figure 7 reweighting test).
+"""Tests for pigeon.cp_reweighting and simulate_stopping_trials' ``post_gain`` (Figure 6 reweighting test).
 
 The simulator tests check that ``post_gain`` = 1 changes nothing, and that with no sensory noise
 the commit step and choice follow the reweighted decision variable recomputed from the on-screen

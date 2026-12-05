@@ -19,7 +19,7 @@ Main pipeline
 
 Also: ``get_crossing_diagnostics`` and ``get_steps_before_decision`` (features
 of the steps around the inferred commit, compared with the stopping model in
-the Figure 3 supplements).
+the Figure 2 supplements).
 
 Key constants
 -------------
@@ -531,7 +531,7 @@ def get_crossing_diagnostics(data_table):
     """
     Per-trial incongruence and premature-crossing flags at the inferred crossing.
 
-    Used by Figure03S03_suboptimalBehavior, which asks whether the stopping
+    Used by Figure02S03_suboptimalBehavior, which asks whether the stopping
     model reproduces them:
 
     - **incongruent**: the sign of the basic midpoint bound

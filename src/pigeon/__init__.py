@@ -11,23 +11,23 @@ stopping
     The trial-level stopping model (time-varying bound with trial-to-trial
     variability, sensory noise, guesses, anticipations and lapses; NDT
     marginalized): likelihood, fitting, simulation, and the paper's
-    stopping-model trial selection. The basis of Figures 2S1-5 and 8, and of
-    the change-point model set (Figures 6 and 7).
+    stopping-model trial selection. The basis of Figure 2 and its supplements,
+    Figure 7, and the change-point model set (Figures 5 and 6).
 
 cp_models
-    Load and summarize the change-point model set (Figures 6 and 7 and their
+    Load and summarize the change-point model set (Figures 5 and 6 and their
     supplements): model comparison, step timing, block parameters, incentives,
     and the step-ratio null. Imported directly.
 
 cp_reweighting
-    Whether the Figure 7 bound step could instead be evidence reweighting
+    Whether the Figure 6 bound step could instead be evidence reweighting
     (post-change movement weighted by the change in step mean): weight of the
     pre-change position in stopping and choice, compared with simulations
     (scripts/run_cp_reweighting_test.py). Imported directly.
 
 adaptation
-    Within-block adaptation curves and group tau (Figure 4) and the
-    trial-to-trial structure of the bound (Figure 3 Supplement 5).
+    Within-block adaptation curves and group tau (Figure 3) and the
+    trial-to-trial structure of the bound (Figure 3 Supplements 1 and 2).
 
 simulation
     Fixed-bound simulations of the task (reward-rate benchmarks).
@@ -35,17 +35,17 @@ simulation
 ideal_observer
     Reward-rate-optimal bounds by dynamic programming, including a reward that
     switches at a fixed step of every trial (design of the RC task; used by
-    Design_rcTask), zero-SNR mixtures (Figure 5 Supplement 3) and the
-    change-point ideal observers (Figures 6 and 7). Imported directly
+    Design_rcTask), zero-SNR mixtures (Figure 4 Supplement 3) and the
+    change-point ideal observers (Figures 5 and 6). Imported directly
     (`from pigeon.ideal_observer import ...`).
 
 incentives
     Reward-rate moments of bound policies for an ideal participant and their
-    discriminability from the best policy (Figure 8). Imported directly.
+    discriminability from the best policy (Figure 7). Imported directly.
 
 schematic
     Schematic panels of the stopping model and the change-point models
-    (Figure 3, Figure 6 Supplement 1). Imported directly.
+    (Figure 2, Figure 5 Supplement 1). Imported directly.
 
 plotting
     Shared figure style (fonts, sizes, colors, panel letters, p and rho

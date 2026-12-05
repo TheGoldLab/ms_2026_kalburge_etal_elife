@@ -1,4 +1,4 @@
-"""Bound change or evidence reweighting after the change point (Figure 7 Results and Methods).
+"""Bound change or evidence reweighting after the change point (Figure 6 Results and Methods).
 
 Asks whether the bound step the step model finds after an SNR change could instead be a fixed
 threshold on the log-likelihood ratio, with post-change movement weighted by the change in step

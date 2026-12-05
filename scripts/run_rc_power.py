@@ -84,7 +84,7 @@ def log(msg):
 
 def _at_limit_or_above_edge(fits):
     # The rule these simulations were run with (rc_power_*.pkl); pigeon.stopping.get_pivot_edge_fit has since
-    # kept pivot bounds above the edge whose commits are mostly bound crossings, and Figure 6 excludes no fits.
+    # kept pivot bounds above the edge whose commits are mostly bound crossings, and Figure 5 excludes no fits.
     return get_pivot_at_limit(fits) | (fits["bound_scale"] > PIVOT_EDGE_MAX)
 
 

@@ -1,9 +1,9 @@
 """Fit the stopping model (pigeon.stopping) to the OL and MX blocks.
 
 Writes data/processed/stopping_fits_<variant>.pkl (one row per subject x
-condition, with a ``task`` column). ``main`` is the model of Figures 3-5;
-the other variants are the alternatives compared in Figure03S01 (OL), and
-``mx_by_snr`` gives the per-SNR pivot bounds of Figure 5 (MX). Fits take minutes
+condition, with a ``task`` column). ``main`` is the model of Figures 2-4;
+the other variants are the alternatives compared in Figure02S01 (OL), and
+``mx_by_snr`` gives the per-SNR pivot bounds of Figure 4 (MX). Fits take minutes
 per subject, so they run here rather than in the notebooks.
 
 Trials come from pigeon.stopping.get_stopping_model_trials: raw block
@@ -20,7 +20,7 @@ cross_validate_stopping_models: CV_FOLDS interleaved folds per subject x block, 
 fold refit from the subject's full-data fit) and writes
 data/processed/stopping_cv_<variant>.pkl (one row per subject x fold, ``task``
 column); ``--cv-only`` loads the existing fit instead of refitting. The held-out
-likelihood is the model comparison of Figure03S01.
+likelihood is the model comparison of Figure02S01.
 
 Variants (default: main):
     main            pivot bound and CV, guess, lapse and anticipation rates per

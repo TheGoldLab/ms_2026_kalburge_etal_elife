@@ -1,5 +1,5 @@
 """
-Bound change or evidence reweighting after a change point (Figure 7, SNR-change task).
+Bound change or evidence reweighting after a change point (Figure 6, SNR-change task).
 
 In the SNR-change task the step mean changes within a trial (0.01 -> 0.03 in B3, 0.03 -> 0.01
 in B4), so one unit of position after the change carries ``w`` = 3 (B3) or 1/3 (B4) times the
