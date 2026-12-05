@@ -9,7 +9,7 @@ PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
 ARCHIVE="$PROJECT_ROOT/data/pigeon_raw_human.tar.gz"
 DEST="$PROJECT_ROOT/../Data/Raw/Human"
 
-if [ -d "$DEST/MX" ] && [ -d "$DEST/OL" ] && [ -d "$DEST/PD" ] && [ -d "$DEST/MXSC" ]; then
+if [ -d "$DEST/MX" ] && [ -d "$DEST/OL" ] && [ -d "$DEST/PD" ] && [ -d "$DEST/MXSC" ] && [ -d "$DEST/RC" ]; then
     echo "Raw data already unpacked at $DEST -- nothing to do."
     exit 0
 fi
