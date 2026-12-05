@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 
 **Naming**
-- Functions: snake_case, verb-first (`get_data_table`, `get_good_trial_array`, `fit_exp_tau`). Module-private helpers get a leading underscore (`_compute_rt_cutoff`, `_build_window_matrix`).
+- Functions: snake_case, verb-first (`get_data_table`, `get_good_trial_array`, `fit_group_adaptation_tau`). Module-private helpers get a leading underscore (`_compute_rt_cutoff`, `_build_window_matrix`).
 - Constants: UPPER_SNAKE_CASE (`WALL`, `MIN_BOUND`, `BLOCK_DEFAULTS`, the path constants in `path_defaults.py`).
 - Boolean mask variables carry a MATLAB-inherited `l`-prefix instead of `is_`/`has_` names: `lg` (good-trial mask), and short combinable masks like `ls`, `lsb`, `lsnr`, `lrt`, `lc` that get ANDed together (`lg & ls & lsnr`) as filters narrow. Follow this pattern rather than introducing `is_valid`/`mask_x` names when editing `data.py` or `adaptation.py`.
 - Loop indices pair an abbreviation with its source collection: `si`/`subj` (subject), `bi`/`block`, `ni` or `mm` (SNR), `ri` (RT/DT bin), `dd` (DT bin), `ii`/`tt` (trial).
