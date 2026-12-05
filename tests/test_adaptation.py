@@ -185,3 +185,35 @@ def test_fit_group_adaptation_tau_reproducible():
         fit_group_adaptation_tau(trial_nums, curves, [1], n_boot=50, rng=np.random.default_rng(6)) for _ in range(2)
     )
     pd.testing.assert_frame_equal(a, b)
+
+
+def test_zscore_to_reference_block_keeps_between_block_shift():
+    from pigeon.adaptation import zscore_to_reference_block
+
+    rng = np.random.default_rng(0)
+    n = 2000
+    d = pd.DataFrame(
+        {
+            "subject_index": np.repeat([1, 2], 2 * n),
+            "block_index": np.tile(np.repeat([1, 2], n), 2),
+        }
+    )
+    # Subject 1: block 2 shifted up by 2 reference SDs; subject 2: different scale, no shift.
+    sd = np.where(d["subject_index"] == 1, 0.5, 3.0)
+    shift = np.where((d["subject_index"] == 1) & (d["block_index"] == 2), 1.0, 0.0)
+    d["v"] = 10 + shift + sd * rng.standard_normal(len(d))
+    z = zscore_to_reference_block(d, "v", ref_block=1)
+    m = z.groupby([d["subject_index"], d["block_index"]]).mean()
+    s = z.groupby([d["subject_index"], d["block_index"]]).std()
+    assert abs(m[(1, 1)]) < 1e-12 and abs(s[(1, 1)] - 1) < 1e-12
+    assert abs(m[(1, 2)] - 2.0) < 0.1
+    assert abs(m[(2, 2)]) < 0.1
+
+
+def test_zscore_to_reference_block_missing_reference():
+    from pigeon.adaptation import zscore_to_reference_block
+
+    d = pd.DataFrame({"subject_index": [1, 1, 1, 2, 2], "block_index": [1, 1, 2, 2, 2], "v": [0.0, 2.0, 3.0, 1.0, 2.0]})
+    z = zscore_to_reference_block(d, "v", ref_block=1)
+    assert np.isclose(z.iloc[2], (3.0 - 1.0) / np.std([0.0, 2.0], ddof=1))
+    assert z.iloc[3:].isna().all()  # subject 2 has no block-1 trials

@@ -1,8 +1,8 @@
 """
 Within-block adaptation curves and time constants (tau), and trial-to-trial structure of the bound.
 
-The curves and group tau fits give panels D-F of Figure04_RRvsBound and
-Figure04S02_RRvsBoundPD.
+The curves and group tau fits give panels D-F of Figure03_RRvsBound and
+Figure03S02_RRvsBoundPD.
 
 Pipeline
 --------
@@ -14,12 +14,15 @@ Pipeline
    subjects' single trials (curves from step 1 with ``half_win=0, min_win=1``),
    with a subject bootstrap. Per-subject taus are not recoverable at the
    task's effect sizes (see its docstring), so no per-subject fits are made.
+3. ``zscore_to_reference_block`` — alternative to step 1's per-block z-score:
+   every block z-scored by the subject's mean and SD in one reference block,
+   so between-block shifts stay visible (pass the result with ``zscore=False``).
 
 Also ``get_sequential_bound_stats``: per-sequence trial-to-trial structure of
 |bound| (regression of the change on the previous value, SD, lag-1
 autocorrelation), and ``get_post_error_bound_effect``: the change in |bound|
-after an error, controlling for the previous trial's |bound|; both used by the
-Figure 3 supplement on sequential structure.
+after an error, controlling for the previous trial's |bound|; used by Figure 3
+Supplement 2 and Figure 3 Supplement 1, respectively.
 """
 
 import numpy as np
@@ -399,3 +402,41 @@ def get_post_error_bound_effect(
         else pd.Index(out.index, name=group_cols[0])
     )
     return out
+
+
+def zscore_to_reference_block(data_table, value_col, ref_block, lg=None):
+    """
+    z-score a per-trial value in every block by each subject's mean and SD in one reference block.
+
+    Unlike the per-subject x block z-score of ``compute_per_subject_curves_with_nulls``,
+    which removes each block's own mean and so hides any between-block shift,
+    this keeps the blocks on a common scale: block-to-block changes appear as
+    offsets in units of the subject's reference-block SD.
+
+    Parameters
+    ----------
+    data_table : pd.DataFrame
+        Trials with ``subject_index``, ``block_index`` and ``value_col``.
+    value_col : str
+        Per-trial value to z-score (e.g. a bound residual).
+    ref_block : int
+        ``block_index`` whose trials give each subject's mean and SD.
+    lg : array of bool or None
+        Trials used for the reference mean and SD (e.g. the standard quality
+        filter). None uses every trial with a finite value.
+
+    Returns
+    -------
+    pd.Series (index of data_table): (value - subject's reference mean) /
+    subject's reference SD. NaN for subjects with fewer than two reference
+    trials or zero reference SD, and wherever the value is not finite.
+    """
+    values = data_table[value_col].astype(float)
+    lr = (data_table["block_index"] == ref_block) & np.isfinite(values)
+    if lg is not None:
+        lr &= np.asarray(lg, dtype=bool)
+    ref = values[lr].groupby(data_table.loc[lr, "subject_index"]).agg(["mean", "std", "count"])
+    ref = ref[(ref["count"] >= 2) & (ref["std"] > 1e-10)]
+    mu = data_table["subject_index"].map(ref["mean"])
+    sigma = data_table["subject_index"].map(ref["std"])
+    return ((values - mu) / sigma).rename(f"{value_col}_z_ref")
