@@ -34,7 +34,7 @@ OUT_FILE = FIGURES_DIR / "Table01.xlsx"
 # Participants who started each task, from the lab's recruitment records. Hard-coded
 # because the raw archive keeps only some of the participants who did not finish
 # (none for OL, MX and PD), so it undercounts them.
-N_STARTED = {"OL": 67, "MX": 72, "PD": 71, "RC": 63, "MXSC": 74}
+N_STARTED = {"OL": 67, "MX": 72, "PD": 71, "RC": 68, "MXSC": 74}
 
 # (cohort, task code, description, step duration in ms, rows); each row is
 # (block, step mean, step SD, coins gained, coins lost, steps lost, steps per block).
