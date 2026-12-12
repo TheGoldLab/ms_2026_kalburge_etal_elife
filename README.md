@@ -91,7 +91,12 @@ Run a notebook in place, e.g.
 Figures are saved (PDF and PNG) to `../Figures`.
 
 Table 1 (task settings of every cohort and block, n started and finished) is built by
-`uv run python scripts/make_table1.py`, which writes `../Figures/Table01.xlsx`.
+`uv run python scripts/make_table1.py`, which writes `../Figures/Table01.xlsx`. Its participant counts come from
+`data/participant_summary.csv`: per cohort, the participants who started (everyone in the Prolific export),
+their Prolific statuses, those who left a task file and those who finished every block, and the age and sex of
+those who finished (the Methods' numbers). `uv run python scripts/make_participant_summary.py` builds it from
+the Prolific exports and the de-identification key, which hold Prolific IDs and so are not public; the
+summary itself is de-identified.
 
 ---
 
@@ -139,9 +144,9 @@ commit with the old `notebooks/archive/`.
 |---|---|
 | `src/pigeon/` | The analysis package (below) |
 | `notebooks/` | `figures/` (one notebook per figure), `explore/` (analyses behind methods choices, data exploration), `design/` (task design) |
-| `scripts/` | Model-fitting and simulation scripts (Pipeline), `make_table1.py` and `unpack_data.sh` |
+| `scripts/` | Model-fitting and simulation scripts (Pipeline), `make_table1.py`, `make_participant_summary.py` and `unpack_data.sh` |
 | `tests/` | Tests of the package (Setup) |
-| `data/` | The raw-data archive, and processed outputs in `data/processed/` |
+| `data/` | The raw-data archive, the participant summary (`participant_summary.csv`), and processed outputs in `data/processed/` |
 | `task/` | Task code participants ran: `OL-MX-PD/` (cohorts 1–3), `RC/` (cohort 4, reward change point), `MXSC/` (cohort 5, SNR change point); see each folder's README |
 
 Raw data (unpacked into `../Data/Raw/Human/`): one folder of per-subject CSVs per cohort, named by its
@@ -164,5 +169,6 @@ that name. Files are de-identified: each participant is a code (`OL-S001`, ...) 
 | `cp_reweighting.py` | Bound change vs. evidence reweighting after an SNR change point (Fig 6 Results and Methods) |
 | `incentives.py` | Reward-rate moments of bound policies (ideal participant) and their discriminability from the best policy within a block |
 | `schematic.py` | Schematic panels: the task (Fig 1A), the stopping model (Fig 2A–E) and the change-point models (Fig 5S1A–D) |
+| `participants.py` | De-identified participant counts (started, with data, finished, by Prolific status) and demographics for Table 1 and the Methods |
 | `plotting.py` | Shared figure style: fonts and sizes, color roles, panel letters, p and ρ formatting |
 | `path_defaults.py` | All file and directory paths |

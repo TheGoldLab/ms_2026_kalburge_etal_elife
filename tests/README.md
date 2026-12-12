@@ -6,9 +6,9 @@ parameters) and check that the function returns it. Each file's docstring descri
 
 | Command | Runs | Time |
 |---|---|---|
-| `uv run pytest` | the 104 fast tests | under a minute |
+| `uv run pytest` | the 111 fast tests | under a minute |
 | `uv run pytest -m slow` | the 19 slow tests: 17 stopping-model fits (one of them cross-validation) and 2 ideal-observer checks | about an hour |
-| `uv run pytest -m ""` | all 123 | about an hour |
+| `uv run pytest -m ""` | all 130 | about an hour |
 
 Run the fast tests after any change to the package, and the slow ones after a change to the stopping model's likelihood,
 fitting, or simulation.
@@ -24,6 +24,7 @@ fitting, or simulation.
 | `test_cp_reweighting.py` | `cp_reweighting` | 6 | Reweighted simulation (`post_gain`), the regression rows of a hand-made trial, the logistic fit, and that the rises-minus-falls weight ratio detects simulated reweighting |
 | `test_cp_models.py` | `cp_models` | 14 | The change-point model set's summaries: best lag, pooled gain, likelihood-ratio test and AIC difference, cross-validated comparison (lag chosen on training folds), block ratios, profile intervals, and the step-ratio null |
 | `test_schematic.py` | `schematic` | 4 | The illustrative bound, the seeded example-trial search, and the task schematic (Figure 1A) |
+| `test_participants.py` | `participants` | 7 | Recruitment counts by Prolific status (a restart counts once), the nesting checks on started/with data/finished, demographics with missing values counted, and finished subjects |
 | `test_plotting.py` | `plotting` | 3 | Formatting of p values and correlations, and off-scale points |
 
 The slow tests are marked `@pytest.mark.slow`; `pyproject.toml` skips them by default.

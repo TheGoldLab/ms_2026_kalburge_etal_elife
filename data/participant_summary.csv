@@ -1,0 +1,6 @@
+cohort,task,n_task_files,n_started,n_approved,n_awaiting_review,n_returned,n_timed_out,n_rejected,n_with_data,n_finished,finished_age_min,finished_age_median,finished_age_max,finished_n_age_not_given,finished_n_men,finished_n_women,finished_n_sex_not_given
+1,OL,60,67,60,0,7,0,0,60,60,19.0,23.0,34.0,1,29,30,1
+2,MX,60,72,60,0,8,4,0,60,60,19.0,23.0,51.0,1,29,30,1
+3,PD,60,71,60,0,5,6,0,60,60,19.0,25.0,48.0,1,30,30,0
+4,RC,63,68,25,37,6,0,0,63,59,18.0,29.0,68.0,0,31,28,0
+5,MXSC,65,74,64,0,10,0,0,64,60,20.0,31.0,76.0,0,29,30,1

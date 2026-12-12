@@ -11,9 +11,10 @@ MXSC files' tc_* columns for cohorts 4 and 5; every file in a cohort agrees). Th
 reward rules are checked against pigeon.simulation.BLOCK_DEFAULTS /
 BLOCK_DEFAULTS_PD, which the analyses use. Step durations are UPDATE_INTERVAL
 (200 ms) and PREDEFINED_UPDATE_INTERVAL (100 ms, PD) in the task code. Every
-trial costs 1 step to start in every cohort. The participants who started come
-from the lab's recruitment records (N_STARTED); those who finished are counted
-from the raw data.
+trial costs 1 step to start in every cohort. The participants who started (everyone
+in the cohort's Prolific export) and who finished every block are read from
+data/participant_summary.csv (scripts/make_participant_summary.py); the count of
+those who finished is checked against the raw data.
 
 Writes ../Figures/Table01.xlsx (next to the figures). Run from the project root:
 
@@ -26,15 +27,16 @@ from openpyxl.styles import Alignment, Border, Color, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
 from pigeon.data import get_data_table
-from pigeon.path_defaults import FIGURES_DIR
+from pigeon.participants import get_finished_subjects
+from pigeon.path_defaults import FIGURES_DIR, PROJECT_ROOT
 from pigeon.simulation import BLOCK_DEFAULTS, BLOCK_DEFAULTS_PD
 
 OUT_FILE = FIGURES_DIR / "Table01.xlsx"
 
-# Participants who started each task, from the lab's recruitment records. Hard-coded
-# because the raw archive keeps only some of the participants who did not finish
-# (none for OL, MX and PD), so it undercounts them.
-N_STARTED = {"OL": 67, "MX": 72, "PD": 71, "RC": 68, "MXSC": 74}
+# Participants who started and finished each task, from the Prolific exports (not public) via
+# scripts/make_participant_summary.py. The raw archive alone undercounts those who started: it keeps only some of the
+# participants who did not finish (none for OL, MX and PD).
+PARTICIPANT_SUMMARY = PROJECT_ROOT / "data" / "participant_summary.csv"
 
 # (cohort, task code, description, step duration in ms, rows); each row is
 # (block, step mean, step SD, coins gained, coins lost, steps lost, steps per block).
@@ -145,17 +147,19 @@ def _check_rules():
             ), (cohort, block)
 
 
-def get_cohort_counts(task, n_blocks):
-    """Participants who started (N_STARTED) and those with trials in every block (RC presents blocks in random order).
+def get_cohort_counts(task, n_blocks, summary):
+    """Participants who started and those with trials in every block (RC presents blocks in random order).
 
-    Raises if the raw archive holds more participants than N_STARTED, which would mean the records are out of date.
+    Both come from ``summary`` (data/participant_summary.csv). Raises if the raw data's count of task files with
+    trials in every block differs from the summary's, which would mean the summary is out of date.
     """
-    d = get_data_table(task_type=task, combine_snr=False)
-    n_with_data = d["subject_index"].nunique()
-    if n_with_data > N_STARTED[task]:
-        raise ValueError(f"{task}: {n_with_data} participants with data but N_STARTED is {N_STARTED[task]}")
-    n_finished = int((d.groupby("subject_index")["block_index"].nunique() == n_blocks).sum())
-    return N_STARTED[task], n_finished
+    row = summary.loc[task]
+    n_finished = len(get_finished_subjects(get_data_table(task_type=task, combine_snr=False), n_blocks))
+    if n_finished != row["n_finished"]:
+        raise ValueError(
+            f"{task}: {n_finished} finished in the raw data but {row['n_finished']} in {PARTICIPANT_SUMMARY}"
+        )
+    return int(row["n_started"]), n_finished
 
 
 def _cost(value):
@@ -250,9 +254,10 @@ def write_table(counts, out_file=OUT_FILE):
 
 def main():
     _check_rules()
-    counts = {task: get_cohort_counts(task, len(rows)) for _, task, _, _, rows in COHORTS}
+    summary = pd.read_csv(PARTICIPANT_SUMMARY, index_col="task")
+    counts = {task: get_cohort_counts(task, len(rows), summary) for _, task, _, _, rows in COHORTS}
     for task, (n_started, n_finished) in counts.items():
-        print(f"{task}: {n_started} started (records), {n_finished} with every block")
+        print(f"{task}: {n_started} started (Prolific export), {n_finished} with every block")
     write_table(counts)
     print(f"Saved {OUT_FILE}")
     print(pd.DataFrame([r for *_, rows in COHORTS for r in rows]).to_string(header=False, index=False))
